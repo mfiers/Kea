@@ -167,20 +167,31 @@
   /* ---------------------------------------------------------------- Presentations: a new presentation */
   function indexPage(box) {
     if (!served) return;
+    // one button: the request (a new-deck thread) and Build at once; Build alone had nothing to build (1.41.1)
     const area = el("textarea", { placeholder: "Title, audience, date, length, and what it should show (e.g. \"Lab " +
       "meeting 4 Dec, 20 min: Q1 to Q3, the PIT results, end on C2\")" });
     const requests = el("div", { class: "ks-requests" });
+    const line = el("span", { class: "ks-live" });
+    const go = el("button", { class: "ks-go", onclick: async () => {
+      const text = area.value.trim();
+      if (!text) { line.textContent = "Say first what the presentation is for."; area.focus(); return; }
+      go.disabled = true;
+      if (await request(SECTION, "Presentations", text, ["new-deck"])) {
+        area.value = "";
+        line.textContent = (await cyclePost("slides", { deck: "new" })) ? "Asked: Claude makes it now." : "";
+        showRequests(requests, "new");
+      }
+      go.disabled = false;
+    } }, "Make it now");
     const form = el("div", { class: "ks-new" }, el("h2", {}, "New presentation"), area,
-      el("div", { class: "ks-actions" }, el("button", { class: "ks-go", onclick: async () => {
-        const text = area.value.trim();
-        if (!text) { area.focus(); return; }
-        if (await request(SECTION, "Presentations", text, ["new-deck"])) { area.value = ""; showRequests(requests, "new"); }
-      } }, "Ask for it")));
+      el("div", { class: "ks-actions" }, go, line));
     let added = false;
-    onStatus(() => {
+    onStatus(status => {
+      const asked = ((status.cycle || {}).slides_requested || {}).new;
+      if (!asked || !line.textContent || line.textContent.startsWith("Asked")) line.textContent = asked
+        ? "Asked by " + (asked.by || "?") + " at " + when(asked.at) + "; Claude makes it now." : "";
       if (added) return;
       added = true;
-      form.querySelector(".ks-actions").append(...buildBox("new", "⚙ Build it now"));
       box.append(form, requests);
       showRequests(requests, "new");
     });

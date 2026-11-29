@@ -109,6 +109,14 @@ def test_build_slides_and_the_sorter_live_beside_the_cycle(tmp_path):
     assert client.post("/api/cycle/order", json={"deck": "talk", "order": ["title", "r-a"]}).status_code == 200
     assert client.post("/api/cycle/order", json={"deck": "talk", "order": "nope"}).status_code == 409
     assert client.post("/api/cycle/slides", json={"deck": "Bad Name"}).status_code == 409
+    # Build for a new presentation needs the request first (1.41.1: an empty Build woke the agent at every start)
+    refused = client.post("/api/cycle/slides", json={"deck": "new"})
+    assert refused.status_code == 409 and "say first" in refused.json()["error"]
+    (site / "_presentations.json").write_text('[{"deck": "talk"}]')
+    assert client.post("/api/cycle/slides", json={"deck": "other"}).status_code == 409
+    client.post("/api/threads", json={"page": "presentations", "text": "Lab meeting, 20 min", "tags": ["new-deck"]})
+    assert client.post("/api/cycle/slides", json={"deck": "new"}).status_code == 200
+    cycle.append("slides-done", "claude", log, deck="new")
     assert client.post("/api/cycle/slides", json={"deck": "talk"}).status_code == 200
     state = client.get("/api/status").json()["cycle"]
     assert state["state"] == "collecting" and state["deck_orders"] == {"talk": ["title", "r-a"]}

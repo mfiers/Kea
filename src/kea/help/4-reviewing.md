@@ -24,7 +24,7 @@ The plan page shows the same four steps and the agent's session (watching, with 
 
 Presentations, in the menu bar, holds talks made from this analysis: any number of them, each a list of slides. Every slide links to the pages it shows (the small tags in its corner); a page not yet signed off is marked with an asterisk, and a page that changed since the slide was made is marked Δ.
 
-- A new presentation: on the Presentations page, say what it is for (title, audience, date, length, what it should show) and press Ask for it.
+- A new presentation: on the Presentations page, say what it is for (title, audience, date, length, what it should show) and press Make it now: Claude makes it at once.
 - A slide from a page: on any page of the analysis, press Slides ▸ in the buttons at the bottom right, choose the presentation and, if you like, say what the slide should show or where it should go.
 - On a slide: comment on any text of the slide or its speaker notes, Ask for a change, or Drop slide.
 - Build slides, on the presentation or a slide, asks Claude to make every request now: no harvest and no plan. The presentation shows who asked and when, and reloads when the slides are built.

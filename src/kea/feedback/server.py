@@ -378,6 +378,21 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                             samesite="lax", secure=secure(request), path=site_root(request) + "/")
         return response
 
+    def slides_refusal(deck: str) -> str:
+        """Why Build slides has nothing to build ('' when it has): "new" needs an open request for a presentation on
+        the Presentations page; a deck must be one the site was built with (1.41.1: a Build with nothing to build
+        woke the agent at every start)."""
+        if deck == "new":
+            waiting = [thread for thread in store.threads(events_path)
+                       if thread.page == cycle.PRESENTATIONS_PREFIX and cycle.needs_attention(thread)]
+            return "" if waiting else "say first what the new presentation is for (then it is made at once)"
+        listing = site_dir / "_presentations.json"
+        try:
+            known = {item.get("deck") for item in json.loads(listing.read_text())} if listing.exists() else None
+        except (OSError, ValueError):
+            known = None
+        return "" if known is None or deck in known else f"there is no presentation {deck!r} on this site"
+
     async def cycle_action(request: Request) -> Response:
         action = request.path_params["action"]
         if not may_steer(request):
@@ -395,6 +410,10 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                 if not SLIDE_NAME.match(deck):
                     raise store.FeedbackError("name the presentation (deck)")
                 fields["deck"] = deck
+                if kind == "slides-requested":
+                    nothing = slides_refusal(deck)
+                    if nothing:
+                        raise store.FeedbackError(nothing)
                 if kind == "deck-order":
                     order = body.get("order")
                     if not isinstance(order, list) or not order or not all(SLIDE_NAME.match(str(item)) for item in order):
