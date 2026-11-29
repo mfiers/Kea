@@ -73,7 +73,20 @@
   const label = (node) => (node.tag ? node.tag + " " : "") + node.title;
 
   /* ------------------------------------------------------------------ data */
+  /* The graph opened inside the graph's own zoom (g g in a page there, a link to index.html, which forwards here):
+     never a graph within the graph. The outer graph closes its zoom and goes to the page asked for. */
+  function insideTheGraph() {
+    try {
+      if (parent === window || !parent.keaExplore) return false;
+      const [key] = fromHash();
+      parent.keaExplore.close();
+      if (key) parent.keaExplore.select(key);
+      return true;
+    } catch (error) { return false; }                 // another origin: not our graph
+  }
+
   async function start() {
+    if (insideTheGraph()) return;
     placeBelowBar();
     window.addEventListener("resize", () => {
       placeBelowBar();

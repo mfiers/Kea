@@ -137,3 +137,12 @@ def test_v_opens_a_page_on_its_own_from_the_graph_and_its_zoom():
     graph, page = (static / "explore.js").read_text(), (static / "kea.js").read_text()
     assert 'case "v": openAsPage(selected)' in graph and 'event.key === "v"' in graph and "Open as page ↗ · v" in graph
     assert "parent.location.href = location.href" in page            # inside the zoom: the page itself, on top
+
+
+def test_the_graph_never_opens_inside_its_own_zoom():
+    """Loaded in the zoom's frame (g g, a link to index.html), the graph closes the zoom and the outer graph goes to
+    the page asked for (Kea 1.38.2)."""
+    from pathlib import Path
+    script = (Path(explore.__file__).parent / "static/explore.js").read_text()
+    assert "function insideTheGraph()" in script and "if (insideTheGraph()) return;" in script
+    assert "parent.keaExplore.close();" in script
