@@ -80,3 +80,27 @@ def test_a_question_that_names_itself_as_parent_still_hangs_from_the_experiment(
     by_key = {node["key"]: node for node in explore.graph(tree, {key: "x.html" for key in tree.nodes})["nodes"]}
     assert by_key["p:q-a"]["parent"] == "p:home"
     assert by_key["p:h-a"]["fixed"] is None                     # not a yes/no: shown as neither
+
+
+def test_an_experiments_label_names_it_on_the_graph_and_is_not_signed(tmp_path):
+    """label: on the experiment page replaces the folder name on the graph's left bar; it is not part of what is
+    signed, so adding it holds nothing (Kea 1.37.2)."""
+    from kea.docsite import signing
+    tree, _, by_key = _graph(tmp_path)
+    assert by_key["p:home"]["label"] == ""
+    before = signing.signed_part(tree.nodes["p:home"].header, tree.nodes["p:home"].body)
+    home = tree.nodes["p:home"].source
+    home.write_text(home.read_text().replace("type: experiment", "type: experiment\nlabel: Grade", 1))
+    tree = nodes.load_tree(tmp_path / "doc")
+    by_key = {node["key"]: node for node in explore.graph(tree, {key: key + ".html" for key in tree.nodes})["nodes"]}
+    assert by_key["p:home"]["label"] == "Grade" and by_key["p:q-a"]["label"] == ""
+    assert signing.signed_part(tree.nodes["p:home"].header, tree.nodes["p:home"].body) == before
+
+
+def test_graph_columns_follow_the_window():
+    """The column width is computed from the window (fitColumns), not fixed at 232 px."""
+    from pathlib import Path
+    script = (Path(explore.__file__).parent / "static/explore.js").read_text()
+    assert "function fitColumns()" in script and "fitColumns();\n    colX = [];" in script
+    assert "node.label || node.project" in script
+    assert "const SHUTTABLE = [4, 6]" in script                # Figures and Beside start shut

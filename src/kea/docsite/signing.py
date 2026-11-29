@@ -51,7 +51,7 @@ from pathlib import Path
 import yaml
 
 # front-matter fields that record progress or bookkeeping, not what the page says
-UNSIGNED_FIELDS = {"order", "confirmed", "approved", "uid", "rechecked", "link", "aliases", "status", "answer"}
+UNSIGNED_FIELDS = {"order", "confirmed", "approved", "uid", "rechecked", "link", "aliases", "status", "answer", "label"}
 # links that say what the page goes on to support: written later, by the pages that build on it
 UNSIGNED_RELATIONS = {"supports", "opposes", "answers", "shown_in", "supersedes"}
 # words that carry meaning beyond their length: a change of any of them is never minor

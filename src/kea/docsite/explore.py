@@ -132,6 +132,8 @@ def graph(tree: Tree, hrefs: dict[str, str]) -> dict:
         nodes.append({
             "key": node.key, "type": node.type, "tag": node.tag or "", "title": node.title, "short": node.short or "",
             "href": hrefs[node.key], "project": node.project, "parent": parent, "beside": beside,
+            # an experiment's short name on the graph's left bar (label:, unsigned; the folder name otherwise)
+            "label": str(node.header.get("label") or "") if node.type == "experiment" else "",
             "signed": graph_module.approved(node), "waiting": bool(node.waiting), "status": node.status or "",
             "question": question.key if question is not None else None,
             # the scientific state shown on the box: a hypothesis fixed before its test, an exploratory analysis, how
@@ -163,6 +165,10 @@ body.xg-zoomed .xg-tip,body.xg-zoomed .xg-mini{display:none}
 .xg-heads span{position:absolute;top:0;height:30px;font:600 11.5px/30px system-ui,sans-serif;letter-spacing:.06em;
  text-transform:uppercase;color:#5d6475;padding-left:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .xg-band{position:absolute;border-radius:10px;background:#fff;border:1px solid #e4e7ec}
+.xg-heads .xg-col{position:absolute;top:3px;height:24px;pointer-events:auto;border:1px solid #d5d9e0;border-radius:6px;background:#fff;color:#3a3f4b;font:600 11.5px/22px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.xg-heads .xg-col.shut{text-align:center;padding:0}.xg-heads .xg-col:hover{border-color:#9aa3b2}
+.xg-hid{position:absolute;height:28px;border:1px dashed #b8bfca;border-radius:6px;background:#f6f7f9;color:#5d6475;font:600 12px/1 system-ui,sans-serif;cursor:pointer;padding:0}.xg-hid:hover{border-color:#5d6475;color:#1e2230}
+.xg-hid i{font-style:normal;color:#c26b00;font-size:9px;margin-left:2px;vertical-align:top}
 .xg-band.alt{background:#fbfbfc}.xg-band.here{background:#f1f6fc;border-color:#c9dcef}
 .xg-band .xg-sum{position:absolute;top:0;height:100%;display:flex;align-items:center;gap:8px;font:12.5px system-ui,sans-serif;color:#5d6475;white-space:nowrap}
 .xg-band .xg-sum b{font-weight:600;color:#3a3f4b}

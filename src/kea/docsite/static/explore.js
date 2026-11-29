@@ -32,7 +32,15 @@
   const BESIDE = new Set(["caveat", "decision", "premise", "artefact"]);
   const LIBRARY = new Set(["resource", "term", "reference"]);
   const GONE = new Set(["dropped", "deprecated", "superseded", "unavailable"]);
-  const NODE_W = 232, NODE_H = 54, GAP_Y = 10, GAP_X = 40, EXP_W = 40, PAD = 14, BAND_GAP = 10, HEAD = 34, LEFT = 14;
+  const NODE_H = 54, GAP_Y = 10, EXP_W = 40, PAD = 14, BAND_GAP = 10, HEAD = 34, LEFT = 14;
+  // column width follows the window, so the whole route fits across (Kea 1.37.2); below MIN_W it scrolls sideways
+  const MAX_W = 232, MIN_W = 130, WIDE_GAP = 40, NARROW_GAP = 22;
+  let NODE_W = MAX_W, GAP_X = WIDE_GAP;
+  // Figures and Beside start shut: a slim column with a count per question; opened, their pages and links show
+  const SHUTTABLE = [4, 6], SLIM_W = 34;
+  const openCols = new Set(load("kea-xg-open-cols", null) || []);
+  const shut = (col) => SHUTTABLE.includes(col) && !openCols.has(col);
+  const widthOf = (col) => (shut(col) ? SLIM_W : NODE_W);
   const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   let data = null, byKey = {}, incoming = {}, downMap = {}, byPath = {};
@@ -67,7 +75,14 @@
   /* ------------------------------------------------------------------ data */
   async function start() {
     placeBelowBar();
-    window.addEventListener("resize", () => { placeBelowBar(); if (fitted && world) { refit(); redraw(); } else drawMini(); });
+    window.addEventListener("resize", () => {
+      placeBelowBar();
+      if (!world) return;
+      const before = NODE_W;
+      fitColumns();
+      if (NODE_W !== before) { layout(); if (fitted) refit(); redraw(); }
+      else if (fitted) { refit(); redraw(); } else drawMini();
+    });
     try {
       const response = await fetch("_graph.json", { cache: "no-store", credentials: "same-origin" });
       data = await response.json();
@@ -93,7 +108,10 @@
     const [hashKey, openIt] = fromHash();
     const first = (hashKey && byKey[hashKey] && hashKey) || (byKey[load("kea-xg-selected", "")] && load("kea-xg-selected", ""))
       || signOrder.find((key) => byKey[key]) || (bands[0] && bands[0].lead.key) || (data.nodes[0] && data.nodes[0].key);
-    if (first) select(first, { instant: true, center: true });
+    let start = first;
+    if (start && start !== hashKey && byKey[start].band && shut(columnOf(byKey[start])) && !byKey[start].pseudo)
+      start = byKey[start].band.lead.key;               // not named in the address: its question, the column stays shut
+    if (start) select(start, { instant: true, center: true });
     if (openIt && selected) openZoom(selected);
     window.addEventListener("kea-status", (event) => { live(event.detail); placeBelowBar(); });
     if (window.keaStatus) live(window.keaStatus);
@@ -207,10 +225,12 @@
     for (const band of bands) for (const node of band.nodes) if (!LIBRARY.has(node.type)) present.add(columnOf(node));
     if (bands.some((band) => band.kind === "library") && present.size < 3) present.add(6);
     usedCols = [...present].sort((a, b) => a - b);
+    fitColumns();
     colX = [];
     let x = LEFT + EXP_W + 16;
-    for (const col of usedCols) { colX[col] = x; x += NODE_W + GAP_X; }
-    worldW = x - GAP_X + LEFT + 24;
+    for (const col of usedCols) { colX[col] = x; x += widthOf(col) + (shut(col) ? NARROW_GAP : GAP_X); }
+    const lastCol = usedCols[usedCols.length - 1];
+    worldW = colX[lastCol] + widthOf(lastCol) + LEFT + 24;
     let y = HEAD + 4;
     let lastExperiment = null;
     for (const band of bands) {
@@ -226,18 +246,27 @@
     if (lastExperiment !== null) finishExperiment(lastExperiment, y - BAND_GAP);
     worldH = y + 60;
   }
+  function fitColumns() {                             // the widest columns (up to MAX_W) that fit the window
+    const slim = usedCols.filter(shut);
+    const available = (root.clientWidth || window.innerWidth) - (LEFT + EXP_W + 16) - (LEFT + 24) - slim.length * (SLIM_W + NARROW_GAP);
+    const count = Math.max(1, usedCols.length - slim.length);
+    GAP_X = available >= count * (MAX_W + WIDE_GAP) - WIDE_GAP ? WIDE_GAP : NARROW_GAP;
+    NODE_W = Math.max(MIN_W, Math.min(MAX_W, Math.floor((available + GAP_X) / count - GAP_X)));
+  }
   function finishExperiment(key, bottom) {
     const node = byKey[key];
     pos[key] = { x: LEFT, y: node.top, w: EXP_W, h: Math.max(NODE_H, bottom - node.top), col: -1, exp: true };
   }
   function placeBand(band, top) {
     const inner = top + PAD;
+    band.hidden = {};
     const put = (node, x, y, col) => { pos[node.key] = { x, y, w: NODE_W, h: NODE_H, col, band }; };
     put(band.lead, colX[0] + (band.lead.depth ? 12 : 0), inner, 0);
     if (folded.has(band.id)) return inner + NODE_H + PAD;
     let bottom = inner + NODE_H;
     if (band.kind === "library") {
-      const cols = usedCols.filter((col) => col > 0);
+      const cols = usedCols.filter((col) => col > 0 && !shut(col));
+      if (!cols.length) cols.push(0);
       const list = [...band.nodes].sort((a, b) => a.ord - b.ord);
       list.forEach((node, index) => {
         const col = cols[index % cols.length], row = Math.floor(index / cols.length);
@@ -249,6 +278,7 @@
     }
     for (const col of usedCols.filter((col) => col > 0)) {
       const here = band.nodes.filter((node) => columnOf(node) === col);
+      if (shut(col)) { if (here.length) band.hidden[col] = here; continue; }
       const anchor = (node) => {
         if (node.type === "conclusion") {
           const ys = supportsOf(node).map(([key]) => pos[key]).filter((place) => place && place.band === band).map((place) => place.y);
@@ -298,11 +328,25 @@
     sizer.style.width = worldW * scale + "px"; sizer.style.height = worldH * scale + "px";
     world.style.transform = scale === 1 ? "" : `scale(${scale})`;
     heads.style.width = worldW + "px";
-    heads.replaceChildren(...usedCols.map((col) => el("span", { style: `left:${colX[col]}px;width:${NODE_W}px` }, COLUMNS[col][1])));
+    heads.replaceChildren(...usedCols.map((col) => {
+      if (!SHUTTABLE.includes(col)) return el("span", { style: `left:${colX[col]}px;width:${NODE_W}px` }, COLUMNS[col][1]);
+      const name = col === 6 ? "Beside" : COLUMNS[col][1];
+      return el("button", { type: "button", class: "xg-col" + (shut(col) ? " shut" : ""), style: `left:${colX[col]}px;width:${widthOf(col)}px`,
+        title: shut(col) ? `Show the ${name.toLowerCase()} column and its links` : `Shut the ${name.toLowerCase()} column`,
+        "aria-expanded": shut(col) ? "false" : "true", onclick: () => toggleColumn(col) },
+        shut(col) ? (col === 6 ? "B" : "F") + "▸" : COLUMNS[col][1] + " ◂");
+    }));
     bands.forEach((band, index) => {
       const lastCol = usedCols[usedCols.length - 1];
       const box = el("div", { class: "xg-band" + (index % 2 ? " alt" : ""), "data-band": band.id,
-        style: `left:${colX[0] - 8}px;top:${band.top}px;width:${colX[lastCol] + NODE_W + 8 - (colX[0] - 8)}px;height:${band.bottom - band.top}px` });
+        style: `left:${colX[0] - 8}px;top:${band.top}px;width:${colX[lastCol] + widthOf(lastCol) + 8 - (colX[0] - 8)}px;height:${band.bottom - band.top}px` });
+      if (!folded.has(band.id)) for (const [col, list] of Object.entries(band.hidden || {})) {
+        const kinds = col === "6" ? "pages beside the route" : "figures";
+        box.append(el("button", { type: "button", class: "xg-hid", style: `left:${colX[col] - colX[0] + 8}px;top:${PAD}px;width:${SLIM_W}px`,
+          title: `${list.length} ${kinds}${list.some((node) => node.waiting) ? ", one waits for your sign-off" : ""}: click to show the column`,
+          onclick: (event) => { event.stopPropagation(); toggleColumn(Number(col)); } },
+          String(list.length), list.some((node) => node.waiting) ? el("i", { "aria-hidden": "true" }, "●") : null));
+      }
       if (folded.has(band.id)) box.append(el("div", { class: "xg-sum", style: `left:${colX[usedCols[1] || 0] - colX[0] + 8}px` }, summary(band)));
       band.box = box;
       world.append(box);
@@ -364,7 +408,7 @@
     if (place.exp) {
       item = el("button", { class: "xg-exp", type: "button", "data-key": node.key, tabindex: "-1", "aria-label": "Experiment " + node.title,
         title: node.title + (node.short ? " · " + node.short : ""),
-        style: `left:${place.x}px;top:${place.y}px;width:${place.w}px;height:${place.h}px` }, el("span", {}, node.project || node.title));
+        style: `left:${place.x}px;top:${place.y}px;width:${place.w}px;height:${place.h}px` }, el("span", {}, node.label || node.project || node.title));
     } else {
       let markText = "", markClass = "";
       if (!node.pseudo && node.type !== "experiment") {
@@ -456,6 +500,7 @@
     const node = byKey[key];
     if (!node) return;
     if (node.band && folded.has(node.band.id) && node !== node.band.lead) { unfold(node.band); }
+    if (!node.pseudo && !pos[key] && shut(columnOf(node)) && !LIBRARY.has(node.type)) toggleColumn(columnOf(node));
     if (selected && nodeEls[selected]) nodeEls[selected].tabIndex = -1;
     selected = key;
     if (!node.pseudo && node.parent) lastChild[node.parent] = key;
@@ -631,6 +676,15 @@
   function refit() {                                   // in fit mode, after folding or a resize: fit again
     if (!fitted) return;
     scale = Math.max(0.2, Math.min(1, (root.clientWidth - 24) / worldW, (root.clientHeight - 24) / worldH));
+  }
+  function toggleColumn(col) {
+    if (openCols.has(col)) openCols.delete(col); else openCols.add(col);
+    save("kea-xg-open-cols", [...openCols]);
+    if (selected && !openCols.has(col) && byKey[selected] && columnOf(byKey[selected]) === col && !byKey[selected].pseudo) {
+      const node = byKey[selected];
+      selected = node.band ? node.band.lead.key : null;              // its page is shut away: select its question
+    }
+    layout(); refit(); redraw();
   }
   function unfold(band) {
     folded.delete(band.id);

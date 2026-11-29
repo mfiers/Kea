@@ -53,7 +53,7 @@ LEDGER_NAME = "_checks.yaml"
 OUTCOMES = ("supported", "not_supported", "inconclusive")
 EVIDENCE_TYPES = ("result", "figure")
 # header fields that do not change what a page says
-COSMETIC_FIELDS = {"order", "confirmed", "approved", "uid", "rechecked", "link", "aliases"}
+COSMETIC_FIELDS = {"order", "confirmed", "approved", "uid", "rechecked", "link", "aliases", "label"}
 # relations written on a page that make it depend on the target
 DEPENDS_ON = {"supported_by", "opposed_by", "relies_on", "made_by", "from_artefact", "derived_from", "decided_in",
               "uses", "cites", "addressed_by"}
