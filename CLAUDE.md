@@ -19,6 +19,14 @@
   (`command:`, `outputs:`, optional `inputs:`), commit the code first; it refuses a dirty tree, an unsigned design
   and existing outputs, records what ran in `doc/_runs/` (commit, code, inputs, outputs, environment, time, log)
   and commits the record; the site shows it on the step page. Deviations from the signed plan: `--deviation "…"`.
+- Presentations (Kea 1.41; skill: "Presentations"): `doc/_presentations/<deck>/deck.md` plus one Markdown file per
+  slide; not part of the review cycle. Exit 40 of `kea watch` (a reader pressed Build slides) → `kea slides
+  pending`; per presentation `kea slides sync <deck>` when the sorter's order differs, then the requests (a slide
+  from a page: `kea slides add <deck> <page>`, then write it: a headline no stronger than the page, its figure, 2–4
+  bullets with effect size, uncertainty and n, speaker notes with the caveats; change; drop: `kea slides drop`; `kea
+  slides pin` after bringing a slide in line with a changed page) → commit (`Answers-comment:` lines) → `kea reply
+  <thread> … --status page-changed --commit <sha>` → `kea slides done <deck>` → `make site`, `kea publish`, watch
+  again. No plan, no version, no change entry. Slides only show what the pages say.
 - Review cycle: `kea watch` waits; comments alone never wake it. Exit 10 (a PI pressed Harvest): fold the
   comments into `doc/_cycles/cycle-NNN.md` (`kea reply … --status planned`), then always `kea cycle plan-updated
   --commit …` (it ends the harvest). Exit 20 (Implement) → `kea cycle start`, implement, run entry, replies with

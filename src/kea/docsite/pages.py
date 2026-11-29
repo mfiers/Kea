@@ -1815,6 +1815,8 @@ class SiteRenderer:
         self.stability.prepare([node.source for node in self.tree.nodes.values()])
         self.under_review = self.review_counts()
         render.SOLE_PROJECT = next(iter(self.tree.projects)) if len(self.tree.projects) == 1 else ""
+        from kea.docsite import slides
+        render.PRESENTATIONS = slides.menu_shown(self.tree.doc_root or slides.DOC, mode.MODE == "public")
         self.sole_extras = ""
         for node in self.tree.nodes.values():
             self.node_page(node)
@@ -1834,6 +1836,8 @@ class SiteRenderer:
                 self.signoff_page(question)
             self.progress_page()
         self.site_listing = self.site_pages()
+        if render.PRESENTATIONS:          # presentations (slides.py, Kea 1.41): built like an experiment's pages
+            self.tree.notes += slides.render(self, mode.MODE == "public")
         self.home_page(runs)
         if render.SOLE_PROJECT:        # the experiment page is the start: again, now with what the project page had
             self.sole_extras = self.start_extras(runs)

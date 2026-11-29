@@ -19,6 +19,9 @@
     kea run <step> [--dry-run] | --list [<step>] | --verify
                                       run a step from a clean commit (its run: block) and record what ran
                                       (doc/_runs/: commit, code, inputs, outputs, environment, time, log)
+    kea slides list | new | add | pin | drop | status | pending | sync | done
+                                      presentations made from the pages (doc/_presentations/; Build slides on
+                                      the site wakes kea watch with exit 40; see `kea slides --help`)
     kea recheck --list | <id> … --because "…"
                                       pages to recheck after an upstream change; record that one was checked
     kea drop <id>                     what a Drop of that page removes (it and what rests only on it)
@@ -82,6 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     if command == "run":
         from kea.docsite import runs
         return runs.main(rest)
+    if command == "slides":
+        from kea.docsite import slides
+        return slides.main(rest)
     if command == "recheck":
         from kea.docsite import graph
         return graph.main(rest)

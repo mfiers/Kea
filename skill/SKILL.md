@@ -473,11 +473,30 @@ their comments; the agent works locally and talks to the hub only over https.
 Pick a run id `YYYY-MM-DD-<letter>`; put `Run: <id>` in every commit; `Answers-comment: <thread>` when a commit
 answers a comment; write `doc/_changes/<id>.md` (asked, found, changed, corrections, checked, not done).
 
+## Presentations (Kea 1.41)
+
+Talks made from the analysis: a section of the site of its own (Presentations in the menu bar), any number of presentations, each a list of slides. A presentation is built like an experiment (pages in doc/, comments on the site, you write), but it lives beside the review cycle: no harvest, no plan, no release.
+
+- **Source:** `doc/_presentations/<deck>/deck.md` (title, short, audience, date, minutes, `status: draft | finished`, `slides: [ids in order]`; its text is the brief) and `doc/_presentations/<deck>/<slide>.md` (`id`, `title` = the headline, `layout: title | section | figure | bullets | statement`, `from: [pages it shows]`, `pinned: {page: version}`, optional `figure:` a figure page; the text is the slide; after `## Notes` the speaker notes). One line per paragraph and per bullet.
+- **Requests** are comment threads on the presentation's pages: `slide` (a reader pressed Slides ▸ on a page: "Slide from [[key]] · title", maybe a note on what to show or where it goes), `new-deck` (on the Presentations page), `slide-change` and `slide-drop` (on a slide), and comments on selected slide text or notes.
+- **Build slides** (a reader's button on the presentation or a slide) makes `kea watch` exit 40. Then: `kea slides pending` (requests, the sorter's order); `kea slides sync <deck>` when the sorter's order differs from deck.md (the sorter's order holds at once on the site; keep it); for a new presentation `kea slides new <deck> --title … --audience … --date … --minutes …`.
+- **A slide from a page:** `kea slides add <deck> <page> [--after <slide>]` drafts it (headline = the page's title, its figure, its summary as a bullet, the notes with the page's text and every caveat that limits it or what it rests on, pinned versions). Then write it well:
+  - The headline states the finding in words no stronger than the page (association, not cause; nulls as nulls; post hoc labelled).
+  - Two to four bullets: effect size with uncertainty and n of the replicate unit; what it means for the question. At most about 55 words beside a figure, 70 without (`kea build` notes fuller slides).
+  - Speaker notes: what to say, the numbers in full, the method in one line, and always the caveats.
+  - Every number comes from a page named in `from:` (or its figure); never a number of your own.
+  - Section slides open a question; a statement slide carries a conclusion with its certainty.
+- **Changes:** do what a `slide-change` or a comment asks; `slide-drop` → `kea slides drop <deck> <slide>`. When a page a slide shows changed (Δ on the sorter, "changed since this slide was made" on the slide), bring the slide in line, then `kea slides pin <deck> <slide>`.
+- **Finish:** commit (message "Slides <deck>: …" with an `Answers-comment:` line per thread), `kea reply <thread> "…" --status page-changed --commit <sha>`, `kea slides done <deck>` (the hub takes deck.md's order; the request ends), `make site`, `kea publish`, watch again. No change entry, no version.
+- **Evidence:** each slide's corner links the pages it shows; under pace design or guided, a page not signed off gets an asterisk. Do not hide that: say in the notes when a result is not signed off yet.
+- **Finished:** `kea slides status <deck> finished` when the owner says so; finished presentations also go on public sites (drafts never).
+- The full-screen show (`show.html`: arrows, f, p for the presenter view with notes, next slide and clock) and the PDF (print, one slide per page) come from the build; nothing to do.
+
 ## Review cycle
 
 1. **Watch:** `kea watch --deadline 3d` (or 12h, an ISO date/time, epoch seconds) in the background (token-free;
    comments alone never wake it; a status line every hour; check it with `kea watch --status`). Exit 30: deadline
-   reached, start it again if the owner still wants it.
+   reached, start it again if the owner still wants it. Exit 40: Build slides on a presentation (see Presentations).
 2. **Harvest (exit 10):** a PI pressed *Harvest comments*. A harvest records and plans; it runs nothing.
    - Sign-offs first: `kea sign --pending` writes every open site sign-off onto its pages (bound to the version
      seen); commit; answer each thread with the commit (`kea reply <thread> "Signed off in <sha>" --status answered`).

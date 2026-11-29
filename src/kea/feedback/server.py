@@ -38,6 +38,9 @@ API (JSON):
     POST /api/cycle/implement       a PI asks Claude to implement the plan (only after a harvest; comments
                                     made since stay for the next cycle)
     POST /api/cycle/cancel          a PI withdraws a request Claude has not started on
+    POST /api/cycle/slides          {deck}: Build slides (Kea 1.41): wakes Claude at once for that presentation's
+                                    requests (no harvest, no plan; "new" for new presentations)
+    POST /api/cycle/order           {deck, order: [slide ids]}: the slide sorter's order, in force at once
     POST /api/steer                 {password}: the iteration password; when one is set (SITE_STEER_PASSWORD, or the
                                     hub's per-project one) the four cycle actions need it (403 {need_steer} without)
 
@@ -92,6 +95,9 @@ READER_STATUSES = ("resolved", "open")
 
 GO_REMOVED = ("Approve & go was removed in Kea 1.31: Approve signs the page, and the next step goes into the plan "
               "at the next Harvest")
+
+
+SLIDE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")      # a presentation's or a slide's id (docsite/slides.py)
 
 
 def default_salt() -> str:
@@ -379,10 +385,22 @@ def make_site_app(spec: SiteSpec) -> Starlette:
         try:
             name = _author(request)
             kind = {"harvest": "harvest-requested", "implement": "implement-requested",
-                    "cancel": "cancelled"}.get(action)
+                    "cancel": "cancelled", "slides": "slides-requested", "order": "deck-order"}.get(action)
             if kind is None:
                 raise store.FeedbackError("unknown action")
-            current = cycle.append(kind, name, cycle_path)
+            fields = {}
+            if kind in cycle.SLIDE_EVENTS:            # presentations: the deck, and for the sorter its order
+                body = await _body(request)
+                deck = str(body.get("deck") or "")
+                if not SLIDE_NAME.match(deck):
+                    raise store.FeedbackError("name the presentation (deck)")
+                fields["deck"] = deck
+                if kind == "deck-order":
+                    order = body.get("order")
+                    if not isinstance(order, list) or not order or not all(SLIDE_NAME.match(str(item)) for item in order):
+                        raise store.FeedbackError("order: a list of slide ids")
+                    fields["order"] = ",".join(str(item) for item in order)
+            current = cycle.append(kind, name, cycle_path, **fields)
         except store.FeedbackError as error:
             return JSONResponse({"error": str(error)}, status_code=409)
         return JSONResponse({"cycle": current.to_dict()})

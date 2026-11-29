@@ -92,7 +92,7 @@
     });
   }
 
-  async function post(action, retried) {
+  async function post(action, retried, body) {
     // the server records who asked: a reader without a name (no account, no comment yet) gives it first, as for a
     // comment (the same fb_name cookie as feedback.js)
     const named = window.keaStatus && (window.keaStatus.you || window.keaStatus.account);
@@ -101,15 +101,19 @@
       if (!name) return;
       document.cookie = "fb_name=" + encodeURIComponent(name) + "; max-age=" + 365 * 86400 + "; path=/; samesite=lax";
     }
-    const response = await fetch(BASE + "api/cycle/" + action, { method: "POST", credentials: "same-origin" });
+    const response = await fetch(BASE + "api/cycle/" + action, { method: "POST", credentials: "same-origin",
+      headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
     const data = await response.json().catch(() => ({}));
     if (response.status === 403 && data.need_steer && !retried) {
-      if (await askSteerPassword()) return post(action, true);
+      if (await askSteerPassword()) return post(action, true, body);
       return;
     }
     if (!response.ok) alert(data.error || ("HTTP " + response.status));
     poll();
+    return response.ok ? data : null;
   }
+  // presentations (Kea 1.41, _assets/slides.js): Build slides and the sorter's order, with the same password dialog
+  window.keaCyclePost = (action, body) => post(action, false, body);
 
   function duration(seconds) {
     if (seconds < 90) return seconds + " s";

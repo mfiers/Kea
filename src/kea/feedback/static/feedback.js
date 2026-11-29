@@ -691,6 +691,8 @@
       items.querySelector(".fb-d-edit").remove();
       const change = dockGroup("fb-d-change", "Change ▸", "Edit the text, ask Claude to revise the page, or drop it", [edit, revise, reject]);
       const more = dockGroup("fb-d-more", "More ▸", "Propose a next step, ask for work in the next run, or place the page in the manuscript", [propose, next, manuscript]);
+      // Slides ▸: a slide from this page in a presentation (Kea 1.41; slides.py): a request on the presentation
+      const slidesPill = pill("fb-d-slides", "▤ Slides ▸", "Make a slide from this page in one of the presentations", () => toggleDockPop(slidesPill, "slides"));
       // ‹ 2 of 7 ›: the pages that wait for a sign-off, top down (shown on such a page)
       const signNav = el("div", { class: "fb-signnav", hidden: "" },
         el("button", { class: "fb-dpill fb-sn-prev", title: "The page before this one in the sign-off order" }, "‹"),
@@ -699,7 +701,7 @@
       // Sign on Q3's page →: where a page of a question is signed (its sign-off page; Kea 1.39.1)
       const route = pill("fb-d-soroute", "", "", () => {});
       route.hidden = true;
-      items.append(el("span", { class: "fb-dock-gap" }), signNav, toSignPill(), route, confirm, change, more);
+      items.append(el("span", { class: "fb-dock-gap" }), signNav, toSignPill(), route, confirm, change, more, slidesPill);
     } else {
       // the project's front page: propose an experiment (renderDock hides the button where nothing can be proposed)
       const propose = pill("fb-d-propose", "Propose ▸", "Propose a new experiment for this project", () => toggleDockPop(propose, "propose"));
@@ -950,6 +952,44 @@
   const confirm_ = text => window.confirm(text);
   /* The popup of Next run / Manuscript chips, to the left of its pill. */
   let dockPop = null, dockPopGroup = "", dockPopAnchor = null;
+  /* Slides ▸ (Kea 1.41): the presentations (_presentations.json, written by the build), then an optional note; the
+     request is a thread with the tag "slide" on the presentation's page, naming this page as [[key]]. Claude makes
+     the slide when someone presses Build slides on the presentation (no harvest, no plan). */
+  let decksCache = null;
+  async function fillSlidesPop() {
+    if (decksCache === null) {
+      try { const response = await fetch(BASE + "_presentations.json", { credentials: "same-origin" }); decksCache = response.ok ? await response.json() : []; }
+      catch (error) { decksCache = []; }
+    }
+    const newLink = el("a", { class: "fb-qchip", href: BASE + "presentations/index.html" }, "＋ New presentation");
+    const choose = deck => {
+      const area = el("textarea", { rows: "3", class: "fb-propose-text", placeholder: "What should the slide show, or where should it go? (optional)" });
+      const status = el("span", { class: "fb-help" });
+      dockPop.replaceChildren(el("div", { class: "fb-propose " + NOT },
+        el("div", { class: "fb-sel-label" }, "A slide from this page · " + deck.title), area,
+        el("div", { class: "fb-propose-actions" },
+          el("button", { onclick: async () => {
+            const note = area.value.trim();
+            const created = await sendQuiet(() => api("POST", API, { page: "presentations/" + deck.deck, page_title: deck.title,
+              text: "Slide from [[" + PAGE + "]] · " + TITLE + (note ? "\n\n" + note : ""), tags: ["slide"] }));
+            if (!created) { status.textContent = "Not saved."; return; }
+            dockPop.hidden = true;
+            toast("Added to " + deck.title + ": the slide is made when someone presses Build slides there.", null);
+            const box = document.querySelector(".fb-toast");
+            if (box) box.append(" ", el("a", { href: BASE + deck.href }, "Open it →"));
+          } }, "Add"),
+          el("button", { class: "fb-secondary", onclick: () => { dockPop.hidden = true; } }, "Cancel"), status)));
+      setTimeout(() => area.focus(), 0);
+      placeDockPop();
+    };
+    const decks = decksCache.slice().sort((one, other) => (one.status === "draft" ? 0 : 1) - (other.status === "draft" ? 0 : 1));
+    dockPop.replaceChildren(el("div", { class: "fb-sel-label" }, "A slide from this page in …"),
+      el("div", { class: "fb-sel-row" }, ...decks.map(deck => el("button", { class: "fb-qchip fb-tag-presentation",
+        title: deck.slides + " slide(s), " + deck.status, onclick: () => choose(deck) }, deck.title)), newLink),
+      ...(decks.length ? [] : [el("div", { class: "fb-help" }, "No presentation yet: ask for one first.")]));
+    dockPop.hidden = false;
+    placeDockPop();
+  }
   function toggleDockPop(anchor, group) {
     if (!dockPop.hidden && dockPopGroup === group) { dockPop.hidden = true; return; }
     dockPopGroup = group; dockPopAnchor = anchor;
@@ -973,6 +1013,7 @@
       placeDockPop();
       return;
     }
+    if (dockPopGroup === "slides") { fillSlidesPop(); return; }
     if (dockPopGroup === "propose") {
       const place = placeDockPop;
       const options = proposals().map(tag => el("button", { class: "fb-qchip fb-tag-propose", title: tag.help || "",

@@ -31,7 +31,30 @@ NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 MAX_TAGS = 12
 
 GROUPS = {"review": "Suggestions for the next run", "verdict": "Your verdict on this page",
-          "propose": "Propose the next step of the reasoning", "manuscript": "For the manuscript", "own": "Own tags"}
+          "propose": "Propose the next step of the reasoning", "manuscript": "For the manuscript",
+          "presentation": "For a presentation", "own": "Own tags"}
+
+# Presentations (Kea 1.41, docsite/slides.py): requests on a presentation's pages. They are task tags, but they never
+# go into a plan: "Build slides" on the presentation wakes Claude for them at once (cycle.is_presentation).
+PRESENTATION_TAGS: list[dict] = [
+    {"name": "slide", "group": "presentation", "task": True, "scope": "page", "label": "a slide from this page",
+     "help": "Make a slide in this presentation from the page named in the comment",
+     "instruction": "A reader asks for a slide made from the page named as [[key]] in the comment (kea slides add "
+                    "<deck> <key>, then write it well): the headline no stronger than the page, the figure where the "
+                    "page has one, two to four bullets with the numbers (effect size, uncertainty, n), the speaker "
+                    "notes with the caveats; follow the reader's note on what to show and where the slide goes."},
+    {"name": "new-deck", "group": "presentation", "task": True, "scope": "page", "label": "a new presentation",
+     "needs_text": True, "help": "What the presentation is for: title, audience, length, date, what it should show",
+     "instruction": "A reader asks for a new presentation (kea slides new <deck> --title …, with audience, date and "
+                    "minutes from the comment); then the slides the comment asks for."},
+    {"name": "slide-change", "group": "presentation", "task": True, "scope": "page", "label": "change this slide",
+     "needs_text": True, "help": "What should change on this slide, and why",
+     "instruction": "Change the slide as asked (its text, figure, layout or notes); its claims stay within the pages "
+                    "it is made from."},
+    {"name": "slide-drop", "group": "presentation", "task": True, "scope": "page", "label": "drop this slide",
+     "help": "Take this slide out of the presentation",
+     "instruction": "Take the slide out of the presentation (kea slides drop <deck> <slide>)."},
+]
 
 
 def _propose(name: str, types: list[str], label: str, help_text: str, instruction: str) -> dict:
@@ -205,7 +228,7 @@ DEFAULT_TAGS: list[dict] = [
      "help": "In the supplementary material"},
     {"name": "not-in-manuscript", "group": "manuscript", "task": False, "label": "not in manuscript",
      "help": "Keep this out of the manuscript"},
-] + PROPOSALS
+] + PROPOSALS + PRESENTATION_TAGS
 
 
 class TagError(ValueError):

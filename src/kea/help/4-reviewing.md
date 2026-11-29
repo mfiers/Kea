@@ -19,3 +19,17 @@ Signing off. On a page that waits for you, "✓ Approve & next →" signs that p
 Progress, in the menu bar (with the number of pages that wait for a sign-off), is the overview: the four steps of the round with the current one marked and one line on what happens now and what comes next; Sign-offs per question (the plan and the interpretation of each question, how many pages of each wait, and the way to its sign-off page), then every page that needs your sign-off, folded; Claude's next steps (signed pages whose next step is Claude's: they go into the plan at the next Harvest and run at Implement); the route of every question (approved, plan, run, results, conclusions: done, waiting for you, Claude's turn, running, closed); and every sign-off with its name, version and date.
 
 The plan page shows the same four steps and the agent's session (watching, with the time since its last heartbeat; working; ended; stopped unexpectedly), and offers Harvest and Implement to PIs. The menu bar names the step for every reader; PIs get the button that moves the round on: Harvest · N when comments and sign-offs wait, 📖 Read the plan once the plan stands (with ⇣ Harvest again · N beside it when comments came in after the plan; Progress then marks the round as back in Review and the plan as out of date), and what Claude is doing while it works. The menu bar never offers Implement: the ▶ Implement the plan button sits at the end of the plan page, so whoever starts Claude has read what it will do. The plan page also keeps the other controls (Harvest again, Cancel).
+
+## Presentations
+
+Presentations, in the menu bar, holds talks made from this analysis: any number of them, each a list of slides. Every slide links to the pages it shows (the small tags in its corner); a page not yet signed off is marked with an asterisk, and a page that changed since the slide was made is marked Δ.
+
+- A new presentation: on the Presentations page, say what it is for (title, audience, date, length, what it should show) and press Ask for it.
+- A slide from a page: on any page of the analysis, press Slides ▸ in the buttons at the bottom right, choose the presentation and, if you like, say what the slide should show or where it should go.
+- On a slide: comment on any text of the slide or its speaker notes, Ask for a change, or Drop slide.
+- Build slides, on the presentation or a slide, asks Claude to make every request now: no harvest and no plan. The presentation shows who asked and when, and reloads when the slides are built.
+- The slide sorter, on the presentation's page: drag a slide to move it. The new order holds at once, for everyone.
+- ▶ Present shows the slides full screen: the arrow keys move, f is full screen, p opens the presenter view (speaker notes, the next slide and a clock) in a second window that drives the first, Esc goes back. PDF prints one slide per page: choose "Save as PDF" in the print dialog.
+
+Draft presentations are seen by everyone who can open the review site; finished ones also appear on a public site.
+

@@ -28,14 +28,21 @@ import json
 import os
 import re
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from kea.config import FEEDBACK_DIR, PROJECT_ROOT
 from kea.feedback.store import FeedbackError, now_iso
 
-EVENT_TYPES = ("plan-updated", "harvest-requested", "implement-requested", "cancelled", "implementing", "released")
+EVENT_TYPES = ("plan-updated", "harvest-requested", "implement-requested", "cancelled", "implementing", "released",
+               "slides-requested", "slides-done", "deck-order")
+# Presentations (Kea 1.41, docsite/slides.py) live beside the cycle, never in it: "Build slides" wakes Claude at once
+# (no harvest, no plan), the slide sorter's order is kept here until the deck file records it, and comments on
+# presentation pages are taken in every state and never go into a plan.
+SLIDE_EVENTS = ("slides-requested", "slides-done", "deck-order")
+PRESENTATIONS_PREFIX = "presentations"
+ANY_STATE = ("collecting", "harvest-requested", "harvested", "implement-requested", "implementing")
 LEGACY_EVENTS = ("frozen", "unfrozen")                                 # replayed, no longer written
 PAUSED_STATES = ("implement-requested", "implementing")               # comments refused everywhere
 FROZEN_STATES = PAUSED_STATES                                          # the old name
@@ -47,6 +54,9 @@ ALLOWED = {  # event type -> states in which it may happen
     "cancelled": ("implement-requested", "harvest-requested"),
     "implementing": ("implement-requested", "harvested", "harvest-requested", "collecting"),   # or asked in chat
     "released": ("implementing",),
+    "slides-requested": ANY_STATE,
+    "slides-done": ANY_STATE,
+    "deck-order": ANY_STATE,
 }
 _lock = threading.Lock()
 
@@ -67,6 +77,8 @@ class CycleState:
     plan_commit: str = ""
     last_release: dict | None = None  # {cycle, run, commit, at}
     requested_from: str = ""          # state before a request (cancel returns there)
+    slides_requested: dict = field(default_factory=dict)   # deck -> {at, by}: Build slides pressed, not yet done
+    deck_orders: dict = field(default_factory=dict)        # deck -> [slide ids]: the latest order (sorter or Claude)
 
     @property
     def frozen(self) -> bool:
@@ -75,12 +87,17 @@ class CycleState:
 
     def accepts_comments_on(self, page_key: str) -> bool:
         """Whether a new comment, reply or status change on this page key is accepted now."""
-        return self.state not in PAUSED_STATES
+        return self.state not in PAUSED_STATES or is_presentation(page_key)
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)
         result["frozen"] = self.frozen
         return result
+
+
+def is_presentation(page_key: str) -> bool:
+    """A presentation page (presentations, presentations/<deck>, presentations/<deck>/<slide>)."""
+    return page_key == PRESENTATIONS_PREFIX or page_key.startswith(PRESENTATIONS_PREFIX + "/")
 
 
 def load_events(path: Path | None = None) -> list[dict[str, Any]]:
@@ -94,6 +111,15 @@ def fold(events: list[dict[str, Any]]) -> CycleState:
     current = CycleState()
     for event in events:
         kind, at = event.get("type"), event.get("at", "")
+        if kind in SLIDE_EVENTS:                         # beside the cycle: no transition, no since/by
+            deck = event.get("deck", "")
+            if kind == "slides-requested":
+                current.slides_requested[deck] = {"at": at, "by": event.get("by", "")}
+            elif kind == "slides-done":
+                current.slides_requested.pop(deck, None)
+            else:
+                current.deck_orders[deck] = [item for item in str(event.get("order", "")).split(",") if item]
+            continue
         if kind == "plan-updated":
             current.plan_updated_at, current.plan_commit = at, event.get("commit", "")
             # a harvest covers what was there when it was asked for (later comments may not have been read)
@@ -152,7 +178,7 @@ def append(kind: str, by: str, path: Path | None = None, **fields: str) -> Cycle
                 fcntl.flock(handle, fcntl.LOCK_UN)
                 raise FeedbackError("released needs run and commit")
             event = {"type": kind, "cycle": current.cycle, "at": now_iso(), "by": by,
-                     **{key: str(value)[:200] for key, value in fields.items() if value}}
+                     **{key: str(value)[:4000 if key == "order" else 200] for key, value in fields.items() if value}}
             handle.write(json.dumps(event, ensure_ascii=False) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
@@ -215,8 +241,8 @@ def read_heartbeat_info(path: Path | None = None) -> dict:
 # A crash, a closed terminal, a sleeping machine or a lost network sends nothing: the heartbeats just stop, and the
 # hub infers "gone" from the silence (a dead-man's switch).
 STALE_SECONDS = 180                      # no heartbeat for this long (or 3 x the watcher's slow interval): not watching
-WORKING_LIMITS = {"planning": 30 * 60, "implementing": 4 * 3600, "going": 4 * 3600}   # a deliberate pause longer than this: gone
-EXIT_REASONS = ("planning", "implementing", "going", "deadline")
+WORKING_LIMITS = {"planning": 30 * 60, "implementing": 4 * 3600, "going": 4 * 3600, "slides": 2 * 3600}   # a deliberate pause longer than this: gone
+EXIT_REASONS = ("planning", "implementing", "going", "slides", "deadline")
 
 
 def watcher_status(info: dict, now: float | None = None) -> dict:
@@ -286,6 +312,7 @@ def read_heartbeat(path: Path | None = None) -> str:
 
 def needs_planning(threads: list, current: CycleState) -> list:
     """Threads not in the plan: needing attention, with activity after the moment the last harvest covers."""
+    threads = [thread for thread in threads if not is_presentation(thread.page)]   # Build slides takes these
     cutoff = current.harvested_until or current.plan_updated_at
     if not cutoff:
         return [thread for thread in threads if needs_attention(thread)]

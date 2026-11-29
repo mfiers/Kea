@@ -138,6 +138,7 @@ body:not(.fb-can-edit) .fb-sel-edit{display:none}
 .fb-qchip{border:1px solid transparent;border-radius:12px;padding:3px 10px;font:600 12.5px system-ui,sans-serif;cursor:pointer}
 .fb-qchip.fb-tag-review{background:#f3e5f5;color:#5e2a73;border-color:#e3c8ea}
 .fb-qchip.fb-tag-manuscript{background:#e3f2fd;color:#0d47a1;border-color:#bcdcf7}
+.fb-qchip.fb-tag-presentation{background:#e0f2f1;color:#00564d;border-color:#b2dfdb}.fb-tag-presentation{background:#e0f2f1;color:#00564d}
 .fb-qchip:hover{border-color:currentColor}.fb-qchip:focus-visible,.fb-sel-btn:focus-visible{outline:2px solid #2d3748;outline-offset:1px}
 .fb-sel-hint{font-size:11px;color:#8a93a3;text-align:right}
 .fb-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:90;background:#1d2330;color:#fff;

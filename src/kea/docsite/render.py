@@ -499,6 +499,9 @@ def topbar(prefix: str, project: str | None = None, tree: Tree | None = None, no
         right.append(group(link("Plan", "plan.html", "The plan of the current review cycle: what the next run does"),
                            [link("Current comments", "comments.html", "Who commented what, and where: open and "
                                  "planned comments, by person")]))
+    if PRESENTATIONS:
+        right.append(link("Presentations", "presentations/index.html", "Talks made from this analysis: every slide "
+                          "links to the pages it shows"))
     if mode.WITH_CHANGELOG or history_members:
         head = (link("History", "changes/index.html", "What changed, per working session") if mode.WITH_CHANGELOG
                 else link("History", "history.html"))
@@ -567,6 +570,7 @@ window.addEventListener('resize',fit);if(document.readyState==='loading'){docume
 window.keaFitTopbar=fit;})();"""
 
 
+PRESENTATIONS = False  # the menu bar links Presentations (slides.menu_shown; set by pages.render_all)
 SOLE_PROJECT = ""      # the experiment, when the project has only one: the site starts at its page (pages.py)
 
 

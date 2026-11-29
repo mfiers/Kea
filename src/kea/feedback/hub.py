@@ -111,7 +111,7 @@ def check_new_name(name: str) -> None:
         raise SystemExit(f"{name!r} is reserved for the hub itself; choose another name")
 KEEP_RELEASES = 3
 log = logging.getLogger("kea.hub")
-AGENT_CYCLE_EVENTS = ("plan-updated", "implementing", "released")
+AGENT_CYCLE_EVENTS = ("plan-updated", "implementing", "released", "slides-done", "deck-order")   # slides: Kea 1.41
 _locks: dict[str, threading.Lock] = {}
 
 

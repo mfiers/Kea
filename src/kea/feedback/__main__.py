@@ -15,7 +15,8 @@ Usage:
         waits until a PI asks for something (fast polling while readers are active, slow after an hour of
         quiet); comments alone never wake it. Exit 10 = "Harvest comments" pressed: fold every comment not yet in
         the plan into it and run `kea cycle plan-updated`, 20 = "Implement the plan" pressed, 30 = deadline
-        reached (since 1.31 nothing else wakes it: sign-offs wait for the harvest). <when> is epoch seconds, a duration from now (90m, 12h, 3d) or an ISO date/time
+        reached (since 1.31 nothing else wakes it: sign-offs wait for the harvest), 40 = "Build slides" pressed on a
+        presentation (Kea 1.41): `kea slides pending`, build them, `kea slides done <deck>`; no plan, no release. <when> is epoch seconds, a duration from now (90m, 12h, 3d) or an ISO date/time
         (2026-11-09T18:00, local time). Prints a status line every --report-every seconds and writes only its
         heartbeat (data/feedback/watch_heartbeat.json, shown on the plan page).
     kea progress "running S2: 3 of 8 donors" [--page <page> --thread <thread>]
@@ -123,6 +124,11 @@ def watch(args: argparse.Namespace) -> int:
                   f"direct edit commit(s) to fold into the plan of cycle {current.cycle}; finish with "
                   f"`kea cycle plan-updated --commit <sha>` (also when nothing was new)")
             return leave("planning", 10)
+        if current.slides_requested:
+            decks = ", ".join(sorted(current.slides_requested))
+            print(f"slides requested for {decks}: `kea slides pending` lists what to build; finish each with "
+                  f"`kea slides done <deck>`")
+            return leave("slides", SLIDES_EXIT)
         quiet_for = time.time() - last_reader_activity(args.events)
         if time.time() >= args.deadline:
             print("deadline reached", flush=True)
@@ -131,6 +137,7 @@ def watch(args: argparse.Namespace) -> int:
 
 
 DEADLINE_EXIT = 30
+SLIDES_EXIT = 40
 
 
 def progress(args: argparse.Namespace) -> int:
