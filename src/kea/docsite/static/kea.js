@@ -185,8 +185,87 @@
     ["w", "What changed, per working session", topLink("changes/index.html")],
     ["h", "History: the review cycles", topLink("history.html")],
     ["f", "The PDF", () => document.querySelector(".topbar a[href$='.pdf']")],
+    ["n", "Jump to a page: type its number (H7, or pit H7 in another experiment), its id or words of its title", () => ({ go: () => jumpBox() })],
     ["?", "Help", topLink("help.html")],
   ];
+  /* g n: jump to any page by its number (H7: this experiment's; pit H7: another's), its id, or words of its title.
+     From _graph.json (every page). On the graph the page is selected, in the graph's zoom it opens in the zoom,
+     elsewhere it opens. Matches show while typing; Enter (or a click) takes the marked one, ↑ ↓ move the mark. */
+  let graphPages = null;
+  function loadGraphPages() {
+    if (graphPages) return Promise.resolve(graphPages);
+    const root = siteRoot() || new URL("./", location.href);
+    return fetch(new URL("_graph.json", root)).then((response) => response.ok ? response.json() : { nodes: [] })
+      .catch(() => ({ nodes: [] })).then((data) => (graphPages = { root, nodes: (data && data.nodes) || [] }));
+  }
+  function currentProject() {
+    const hash = decodeURIComponent(location.hash.slice(1) || "");
+    if (/\/explore\.html$/.test(location.pathname) && hash.includes(":")) return hash.split(":")[0];
+    return folderOf(location.pathname);
+  }
+  function jumpMatches(query, nodes) {
+    const words = query.trim().toLowerCase().split(/[\s:]+/).filter(Boolean);
+    if (!words.length) return [];
+    const projects = new Set(nodes.map((node) => node.project));
+    let project = currentProject(), rest = words;
+    if (words.length > 1 && projects.has(words[0])) { project = words[0]; rest = words.slice(1); }
+    const named = words.length > 1 && projects.has(words[0]);
+    const wanted = rest.join("");
+    const tagged = nodes.filter((node) => (node.tag || "").toLowerCase() === wanted || node.key.split(":")[1] === rest.join("-"));
+    const ranked = (list) => list.slice().sort((one, two) => (two.project === project) - (one.project === project));
+    if (tagged.length) {
+      const here = tagged.filter((node) => node.project === project);
+      return named || here.length ? here : ranked(tagged);
+    }
+    const text = (node) => `${node.tag || ""} ${node.title} ${node.short || ""}`.toLowerCase();
+    return ranked(nodes.filter((node) => (!named || node.project === project) && rest.every((word) => text(node).includes(word)))).slice(0, 8);
+  }
+  function jumpTo(node, root) {
+    const embedded = document.documentElement.classList.contains("kea-embed");
+    try {
+      if (window.keaExplore) { window.keaExplore.select(node.key); return; }
+      if (embedded && parent.keaExplore) { parent.keaExplore.open(node.key); return; }
+    } catch (error) { /* not our graph */ }
+    location.href = new URL(node.href, root).href;
+  }
+  async function jumpBox() {
+    closeKeys();
+    const box = document.createElement("div");
+    box.id = "kea-keys";
+    box.dataset.kind = "jump";
+    box.className = "kea-keys kea-jump not-annotatable";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Jump to a page");
+    box.innerHTML = "<button type='button' class='kea-keys-close' title='Close (Esc)'>×</button><h2>Jump to …</h2>"
+      + "<input type='text' autocomplete='off' spellcheck='false' placeholder='H7 · pit Q2 · words of a title' aria-label='Page number, id or title words'>"
+      + "<ul class='kea-jump-list' role='listbox'></ul><p>Enter opens the marked page; ↑ ↓ move; Esc closes.</p>";
+    document.body.append(box);
+    box.querySelector(".kea-keys-close").addEventListener("click", closeKeys);
+    const field = box.querySelector("input"), list = box.querySelector("ul");
+    field.focus();
+    const { root, nodes } = await loadGraphPages();
+    let found = [], mark = 0;
+    const show = () => {
+      found = jumpMatches(field.value, nodes);
+      mark = Math.min(mark, Math.max(0, found.length - 1));
+      list.innerHTML = found.map((node, index) => `<li role='option' data-index='${index}' class='${index === mark ? "on" : ""}'>`
+        + `<b>${escHtml(node.tag || node.type)}</b> ${escHtml(node.title)}`
+        + (node.project !== currentProject() ? ` <small>(${escHtml(node.project)})</small>` : "") + "</li>").join("")
+        + (field.value.trim() && !found.length ? "<li class='none'>No page matches.</li>" : "");
+    };
+    const take = (index) => { const node = found[index]; if (!node) return; closeKeys(); jumpTo(node, root); };
+    field.addEventListener("input", () => { mark = 0; show(); });
+    field.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); take(mark); }
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        mark = Math.max(0, Math.min(found.length - 1, mark + (event.key === "ArrowDown" ? 1 : -1)));
+        show();
+      } else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeKeys(); }
+    });
+    list.addEventListener("click", (event) => { const item = event.target.closest("li[data-index]"); if (item) take(Number(item.dataset.index)); });
+    show();
+  }
   /* g, the pages linked to this one: capitals, the letter of their number as the page shows it (g Q its question,
      g R its results, g W its caveats). The pages linked in the page's relations (its About part, both directions, provenance included) and
      then in its text; one page opens at once, several open a numbered choice. */

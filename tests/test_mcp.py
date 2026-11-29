@@ -158,3 +158,24 @@ def test_one_questions_design_in_one_go_as_the_site_button(tmp_path):
     thread = store.threads(events)[0]
     assert thread.page == "x:q-a" and thread.tags == ["approve"]
     assert signing.parse_signs(thread.text) == [("x:p-a", "v1p"), ("x:q-a", "v1q")]
+
+
+def test_a_design_signed_in_one_go_shows_on_every_page_it_signs(tmp_path):
+    """The batch thread sits on the question; each page in its Signs: line reads as approved (batch) in overview and
+    get_page, and neither sign_page nor a second sign_question_design posts it again (bug report, 2026-11-29)."""
+    the_hub, client = published(tmp_path)
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark", projects=["demo"])
+    events = the_hub.feedback("demo") / "events.jsonl"
+    text, _ = call(client, token, "sign_question_design", project="demo", page="Q1")
+    check = text.split("design_check=")[1].rstrip(".")
+    call(client, token, "sign_question_design", project="demo", page="Q1", confirmed=True, design_check=check)
+    text, _ = call(client, token, "get_page", project="demo", page="P1")
+    assert "approved with the design of Q1 (batch), waits for the harvest" in text
+    text, _ = call(client, token, "get_page", project="demo", page="Q1")
+    assert "approved with the design of Q1 (batch)" in text and "waits for a sign-off" not in text
+    text, _ = call(client, token, "overview", project="demo")
+    assert "Q1 (question): Does it work? — approved with the design of Q1 (batch)" in text
+    text, _ = call(client, token, "sign_page", project="demo", page="Q1", version="v1q", confirmed=True)
+    assert "already in" in text
+    text, _ = call(client, token, "sign_question_design", project="demo", page="Q1", confirmed=True, design_check=check)
+    assert "already approved" in text and len(store.threads(events)) == 1

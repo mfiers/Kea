@@ -146,3 +146,11 @@ def test_the_graph_never_opens_inside_its_own_zoom():
     script = (Path(explore.__file__).parent / "static/explore.js").read_text()
     assert "function insideTheGraph()" in script and "if (insideTheGraph()) return;" in script
     assert "parent.keaExplore.close();" in script
+
+
+def test_g_n_jumps_to_a_page_by_number_id_or_title():
+    from pathlib import Path
+    script = (Path(explore.__file__).parent / "static/kea.js").read_text()
+    assert '["n", "Jump to a page' in script and "async function jumpBox()" in script
+    assert 'fetch(new URL("_graph.json", root))' in script          # every page, not only the reading order
+    assert "parent.keaExplore.open(node.key)" in script and "window.keaExplore.select(node.key)" in script
