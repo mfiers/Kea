@@ -191,6 +191,21 @@ table.nodes tr.st-good{border-left-color:#2e9e5b}table.nodes tr.st-bad{border-le
 .node-data-sep .sep-tab.on{background:var(--kc,#556);color:#fff;padding-bottom:8px;cursor:default}
 .node-data-sep .sep-tab span.tab-count{display:inline-block;margin-left:7px;padding:0 6px;border-radius:8px;font:600 10.5px/1.5 system-ui,sans-serif;letter-spacing:0;background:color-mix(in srgb,var(--kc,#556) 22%,#fff);color:inherit}
 .node-data-sep .sep-tab.on span.tab-count{background:#fff3;color:#fff}
+.kea-design-banner .design-alt{display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--muted);cursor:help}.kea-design-banner .design-alt .info{font-style:normal;margin-right:3px}
+/* the small graph atop the About tab (neighbours.py, _assets/kea.js drawNeighbours): the graph view's boxes */
+.about-switch{display:flex;justify-content:flex-end;gap:2px;margin:10px 0 6px}.about-switch button{border:1px solid var(--line);background:#fff;color:var(--muted);font:600 12px system-ui,sans-serif;padding:3px 11px;cursor:pointer}.about-switch button:first-child{border-radius:6px 0 0 6px}.about-switch button:last-child{border-radius:0 6px 6px 0}.about-switch button[aria-pressed=true]{background:#eef1f5;color:var(--fg);box-shadow:inset 0 0 0 1px #9aa3b2}
+.about-views[data-view=graph] .about-list,.about-views[data-view=list] .about-graph{display:none}
+.ng{position:relative;display:grid;grid-template-columns:repeat(var(--ng-cols),minmax(0,1fr));gap:10px 44px;align-items:center;padding:6px 10px 12px;background:#f6f7f9;border:1px solid #e4e7ec;border-radius:10px;font-family:system-ui,sans-serif}
+.ng-lines{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}.ng-lines path{fill:none;stroke-width:1.6}.ng-lines path.up{stroke:#1f5f99}.ng-lines path.down{stroke:#c26b00}
+.ng-col{display:flex;flex-direction:column;gap:8px;min-width:0;position:relative}.ng-head{font:600 11px/22px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#5d6475;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ng-node{position:relative;display:flex;align-items:stretch;min-height:50px;background:#fff;border-radius:7px;box-shadow:0 0 0 1px #d5d9e0;color:#1e2230;text-decoration:none;overflow:hidden}.ng-node:hover{text-decoration:none;box-shadow:0 0 0 1px #9aa3b2,0 2px 6px rgba(20,30,50,.12)}
+.ng-node.here{box-shadow:0 0 0 3px #1e2230,0 4px 14px rgba(20,30,50,.22);cursor:default}.ng-node.up{box-shadow:0 0 0 2px #1f5f99}.ng-node.down{box-shadow:0 0 0 2px #c26b00}
+.ng-node .tg{flex:0 0 40px;display:flex;align-items:center;justify-content:center;color:#fff;font:700 12.5px/1 system-ui,sans-serif}.ng-node.open .tg{background:#fff!important;color:var(--c);box-shadow:inset 0 0 0 2px var(--c)}
+.ng-node .bd{flex:1;min-width:0;padding:5px 16px 4px 8px;display:flex;flex-direction:column;justify-content:center;gap:2px}.ng-node .tt{font-size:12.5px;line-height:1.28;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ng-node .mt{font-size:10.5px;line-height:1.2;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ng-node .mk{position:absolute;right:5px;top:4px;font:700 11px/1 system-ui,sans-serif}.ng-node .mk.ok{color:#2e9e5b}.ng-node .mk.wait{color:#c26b00}.ng-node .mk.held{color:#8a6d00}
+.ng-more{border:1px dashed #b8bfca;border-radius:6px;background:none;color:#5d6475;font:600 12px system-ui,sans-serif;padding:6px;cursor:pointer}
+@media (max-width:640px){.ng{grid-template-columns:minmax(0,1fr);gap:4px}.ng-col{padding-left:0}}
+@media print{.about-views .about-list{display:block!important}.about-graph,.about-switch{display:none!important}}
 /* progress.html (pages.progress_page): the step of the round, what waits for a sign-off, Claude's next steps, the route of each question, the sign-offs */
 .progress-table{display:table;width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 4px}.progress-table th,.progress-table td{text-align:left;vertical-align:top;padding:7px 9px;border-bottom:1px solid var(--line)}
 .progress-table th{font:600 12px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}

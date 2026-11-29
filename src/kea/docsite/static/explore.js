@@ -782,7 +782,7 @@
     zoom.header.replaceChildren(
       el("span", { class: "tg", style: `background:${colour}` }, page.tag || KIND[page.type] || ""),
       el("span", { class: "ttl", title: page.title }, page.title),
-      el("a", { href: page.href, title: "This page on its own, with the menu bar" }, "Open as page ↗"),
+      el("a", { href: page.href, title: "This page on its own, with the menu bar (v)" }, "Open as page ↗ · v"),
       el("button", { class: "back", type: "button", title: "Esc · back to the graph, at this page", onclick: () => closeZoom() }, "← Graph · Esc"));
   }
   function frameLoaded(frame, waiting) {
@@ -828,6 +828,7 @@
     if (window.keaPollStatus) window.keaPollStatus();
   }
   window.keaExplore = { close: closeZoom, select: (key) => select(key), open: (key) => { select(key); openZoom(key); },
+    openAsPage: () => { if (zoom) openAsPage(zoom.key); },
     signStep: (direction) => {                         // n / p inside the zoomed page: the next page to sign, same panel
       const key = nextToSign(direction);
       if (!key) return;
@@ -881,6 +882,10 @@
     finder.remove(); finder = null;
     if (selected && nodeEls[selected] && !zoom) nodeEls[selected].focus({ preventScroll: true });
   }
+  function openAsPage(key) {                            // v: the page on its own, as a regular page
+    const node = byKey[key];
+    if (node && node.href && !node.pseudo) location.href = new URL(node.href, location.href).href;
+  }
   function toggleHelp() {
     if (help) { help.remove(); help = null; return; }
     const row = (keys, text) => el("tr", {}, el("td", {}, ...keys.map((key) => el("kbd", {}, key))), el("td", {}, text));
@@ -895,6 +900,7 @@
         row(["PgUp", "PgDn"], "The previous or next question"),
         row(["Space", "Enter"], "Open the page (zoom in): read, comment, sign. A click does the same"),
         row(["Esc"], "Back to the graph, at the same place"),
+        row(["v"], "Open the selected page on its own, as a regular page with the menu bar (also inside the zoom)"),
         row(["n", "p"], "The next or previous page that waits for a sign-off, top down"),
         row(["/"], "Find a page by its tag or title (Shift+Enter opens it)"),
         row(["o"], "Fold or open this question's band; O: only this question open (again: all open)"),
@@ -923,6 +929,7 @@
     const stop = () => { event.preventDefault(); event.stopImmediatePropagation(); };
     if (zoom) {                                         // the page has the keys while it is open; here only Esc
       if (event.key === "Escape") { stop(); closeZoom(); }
+      else if (event.key === "v" && !event.ctrlKey && !event.metaKey && !event.altKey) { stop(); openAsPage(zoom.key); }
       else if (zoom.panel.contains(event.target) && ["Enter", " ", "Tab", "Shift"].includes(event.key)) return;   // its buttons and links
       else if (!["Tab", "Shift"].includes(event.key)) stop();
       return;
@@ -948,6 +955,7 @@
       case "o": toggleFold(byKey[selected].band || (pos[selected] && pos[selected].band)); break;
       case "O": foldOthers(); break;
       case "f": toggleFit(); break;
+      case "v": openAsPage(selected); break;
       case "/": openFind(); break;
       case "?": toggleHelp(); break;
       case "c": flash("Open a page first (Space), then c comments on it."); break;

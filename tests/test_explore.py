@@ -104,3 +104,36 @@ def test_graph_columns_follow_the_window():
     assert "function fitColumns()" in script and "fitColumns();\n    colX = [];" in script
     assert "node.label || node.project" in script
     assert "const SHUTTABLE = [4, 6]" in script                # Figures and Beside start shut
+
+
+def test_about_shows_a_small_graph_of_the_direct_links_first(tmp_path):
+    """The About tab opens on a small graph (neighbours.py): the page and every page linked to it directly, earlier
+    stages left, later right, with a Graph | List switch; resources stay off an analysis page's graph (Kea 1.38.1)."""
+    from kea.docsite import neighbours
+    tree, _, _ = _graph(tmp_path)
+    result = tree.nodes["p:r-a"]
+    linked = {other.key: (how, direction) for other, how, direction in neighbours.neighbours(tree, result)}
+    assert linked["p:s-a"] == ("Made by", "up") and linked["p:f-a"][0].startswith("Shown in")
+    assert linked["p:c-a"][1] == "down" and linked["p:w-a"] == ("Limited by", "down")
+    assert "p:o-a" not in linked and "p:home" not in linked
+    html = neighbours.html(tree, result, "../", lambda other: other.key + ".html")
+    before, here, after = html.split("class='ng-col ng-")[1:]
+    assert "p:s-a.html" in before and "aria-current='page'" in here and "p:w-a.html" in here
+    assert "p:c-a.html" in after and "p:f-a.html" in after
+
+
+def test_the_design_banner_says_each_page_can_be_signed_alone(tmp_path):
+    from kea.docsite.pages import SiteRenderer
+    from test_design_sign import _design
+    doc = _design(tmp_path)
+    tree = nodes.load_tree(doc)
+    banner = SiteRenderer(tree, tmp_path / "site").design_banner(tree.nodes["p:q-a"])
+    assert "Review and sign it" in banner and "sign each page on its own" in banner and "press Approve" in banner
+
+
+def test_v_opens_a_page_on_its_own_from_the_graph_and_its_zoom():
+    from pathlib import Path
+    static = Path(explore.__file__).parent / "static"
+    graph, page = (static / "explore.js").read_text(), (static / "kea.js").read_text()
+    assert 'case "v": openAsPage(selected)' in graph and 'event.key === "v"' in graph and "Open as page ↗ · v" in graph
+    assert "parent.location.href = location.href" in page            # inside the zoom: the page itself, on top

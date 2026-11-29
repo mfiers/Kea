@@ -652,7 +652,10 @@ class SiteRenderer:
             return ""
         return (f"<div class='kea-design-banner not-annotatable'><b>This question's design waits for your signature: "
                 f"{len(pages)} page{'s' if len(pages) != 1 else ''}.</b> <a href='#design-sign'>Review and sign it ↓</a>"
-                "</div>")
+                "<small class='design-alt' title='Signing the design signs these pages in one go, each bound to the "
+                "version shown. You can instead open each page and press Approve there: a page signed alone leaves the "
+                "design and is not signed again.'><span class='info' aria-hidden='true'>ⓘ</span> Or sign each page on its "
+                "own: open it and press Approve.</small></div>")
 
     def design_sign_html(self, node: Node, prefix: str, context: LinkContext) -> str:
         """pace: design, on a question's page: every page of its design that waits (graph.question_design), in full
@@ -926,8 +929,17 @@ class SiteRenderer:
                    f"you read. Click to copy the link'>@{esc(version)}</a></span>")
         # what follows the text: tabs under one separator (About this page; Changes and Comments from comments.inject)
         # the permanent identifiers open the About tab (on the separator line they pushed the tabs onto two rows)
+        about = self.about_html(node, prefix, context)
+        if not (node.type == "experiment" and node.id == "home"):     # the small graph first; the lists one click away
+            from kea.docsite import neighbours
+            small = neighbours.html(self.tree, node, prefix, lambda other: node_href(other, prefix))
+            if small:
+                about = ("<div class='about-views not-annotatable' data-view='graph'><div class='about-switch' role='group' "
+                         "aria-label='Show the links as'><button type='button' data-view='graph' aria-pressed='true'>Graph"
+                         "</button><button type='button' data-view='list' aria-pressed='false'>List</button></div>"
+                         f"<div class='about-graph'>{small}</div><div class='about-list'>{about}</div></div>")
         tabs.append(("about", "About this page", "", (f"<div class='pid-line not-annotatable'>{pid}</div>" if pid else "")
-                     + self.about_html(node, prefix, context)))
+                     + about))
         parts.append(tab_strip(colour, tabs))
         self.broken += [f"{node.key}: [[{target}]]" for target in context.broken]
         title = f"{node.number} {node.title}" if node.number else node.title

@@ -350,6 +350,7 @@
     ["]", "Next tab below the text", () => tabStep(1)],
     ["[", "Previous tab", () => tabStep(-1)],
     ["1–9", "Tab 1 to 9", () => tabStep({ index: 0 })],
+    ["v", "In the graph's zoom: open this page on its own, as a regular page", () => EMBED],
     ["?", "This list", () => true],
   ];
   const actionRows = () => (window.keaPageActions ? window.keaPageActions() : [])
@@ -455,6 +456,15 @@
       }
       event.preventDefault(); event.stopImmediatePropagation();
       try { parent.keaExplore.close(); } catch (error) { /* not in the graph view after all */ }
+    }, true);
+    /* v: this page on its own, as a regular page with the menu bar (the zoom's "Open as page") */
+    window.addEventListener("keydown", (event) => {
+      if (event.key !== "v" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+      if (document.getElementById("kea-keys") || document.documentElement.classList.contains("fb-panel-open")) return;
+      if (document.querySelector(".fb-select-bar:not([hidden])")) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      try { parent.location.href = location.href; } catch (error) { window.open(location.href, "_top"); }
     }, true);
     /* n p N P: the next or previous page that waits for a sign-off, opened in the same panel (the graph walks the
        list), so a review goes page after page without leaving the zoom */
@@ -815,7 +825,54 @@
     for (const table of document.querySelectorAll(".tab-panel table.nodes")) {   // any other long list of pages
       if (!table.closest(".paged") && table.rows.length > ROWS + 3) pager(table, ROWS, () => "");
     }
+    neighbourhoods();
     followHash();
+  }
+
+  /* The small graph atop "About this page" (neighbours.py): Graph | List (remembered), and the lines from the page to
+     each neighbour, drawn from where the boxes are (redrawn when its size changes: a tab opened, a resize). */
+  function neighbourhoods() {
+    let view = "graph";
+    try { view = localStorage.getItem("kea-about-view") || "graph"; } catch (error) { /* private window */ }
+    for (const holder of document.querySelectorAll(".about-views")) {
+      const show = (wanted) => {
+        holder.dataset.view = wanted;
+        for (const button of holder.querySelectorAll(".about-switch button")) button.setAttribute("aria-pressed", String(button.dataset.view === wanted));
+        if (wanted === "graph") drawNeighbours(holder.querySelector(".ng"));
+      };
+      show(view === "list" ? "list" : "graph");
+      holder.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-view]");
+        if (!button) return;
+        show(button.dataset.view);
+        try { localStorage.setItem("kea-about-view", button.dataset.view); } catch (error) { /* private window */ }
+      });
+      const graph = holder.querySelector(".ng");
+      if (graph && window.ResizeObserver) new ResizeObserver(() => drawNeighbours(graph)).observe(graph);
+    }
+  }
+  function drawNeighbours(graph) {
+    if (!graph || !graph.offsetWidth) return;
+    const svg = graph.querySelector(".ng-lines"), here = graph.querySelector(".ng-node.here");
+    if (!svg || !here) return;
+    const origin = graph.getBoundingClientRect(), from = here.getBoundingClientRect();
+    const box = (rect) => ({ left: rect.left - origin.left, right: rect.right - origin.left, top: rect.top - origin.top,
+      bottom: rect.bottom - origin.top, x: (rect.left + rect.right) / 2 - origin.left, y: (rect.top + rect.bottom) / 2 - origin.top });
+    const a = box(from), paths = [];
+    for (const node of graph.querySelectorAll(".ng-node[data-dir]")) {
+      const b = box(node.getBoundingClientRect());
+      let d;
+      if (b.left >= a.right - 1 || b.right <= a.left + 1) {           // another column: from side to side
+        const [p, q] = b.left >= a.right - 1 ? [[a.right, a.y], [b.left, b.y]] : [[a.left, a.y], [b.right, b.y]];
+        const bend = (q[0] - p[0]) / 2;
+        d = `M${p[0]},${p[1]} C${p[0] + bend},${p[1]} ${q[0] - bend},${q[1]} ${q[0]},${q[1]}`;
+      } else {                                                        // the same column (or stacked on a phone): an arc on the right
+        const side = Math.max(a.right, b.right), reach = Math.min(28, 10 + Math.abs(b.y - a.y) / 8);
+        d = `M${a.right},${a.y} C${side + reach},${a.y} ${side + reach},${b.y} ${b.right},${b.y}`;
+      }
+      paths.push(`<path class="${node.dataset.dir === "up" ? "up" : "down"}" d="${d}"/>`);
+    }
+    svg.innerHTML = paths.join("");
   }
   window.addEventListener("hashchange", followHash);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
