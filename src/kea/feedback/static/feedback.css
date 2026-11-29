@@ -318,3 +318,9 @@ body.has-kindbar .fb-banner { margin-left: -30px; }
 .fb-dpill[hidden]{display:none}
 .fb-key{display:inline-block;margin-left:6px;min-width:1.2em;padding:0 4px;border:1px solid currentColor;border-bottom-width:2px;border-radius:4px;font:600 10.5px/1.4 ui-monospace,monospace;opacity:.6;text-align:center;vertical-align:1px}
 @media (hover:none){.fb-key{display:none}}
+/* attached files (Kea 1.38) */
+.fb-files{list-style:none;margin:4px 0 0;padding:0;font-size:13px}
+.fb-files li{margin:2px 0;word-break:break-all}
+.fb-attach-chosen{display:block;font-size:12px;color:#5b6372;margin-top:4px;word-break:break-all}
+.fb-attach-warn{font-size:12px;background:#fff3c4;color:#5c4400;padding:5px 8px;border-radius:6px;margin-top:4px}
+.fb-attach-warn[hidden],.fb-attach-input[hidden]{display:none}

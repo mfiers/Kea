@@ -75,6 +75,8 @@ def open_threads(keys: set[str]) -> list[str]:
         return []
     return [f"- {thread.page} · {thread.status} · {thread.author}: {thread.text[:160]!r}"
             + (f" (on: {thread.quote[:80]!r})" if thread.quote else "")
+            + (f" [attached: {', '.join(item.get('name', '?') for item in thread.all_attachments())}; "
+               f"kea show {thread.thread_id}]" if thread.all_attachments() else "")
             for thread in threads if thread.page in keys and thread.status in ("open", "planned")]
 
 

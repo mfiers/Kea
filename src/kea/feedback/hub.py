@@ -10,6 +10,10 @@ On the hub machine (behind an https reverse proxy; the hub itself listens on loc
     kea hub public <name> [on|off]          on: the pages are readable without a login (comments, the review
                                             cycle and data files still need a sign-in); no argument: show
     kea hub remove <name>                   moves the project to <dir>/removed/ (nothing is deleted)
+    kea hub attachment list <name>          files readers attached to comments: sha256, size, name, thread, state
+    kea hub attachment remove <name> <sha256> [--reason …]
+                                            delete one attached file (e.g. it holds personal data); the comment keeps
+                                            the file's name and a download answers "removed"
     kea hub serve [--host 127.0.0.1 --port 8300] [--log events|requests]
                                             --log events: one line per publish, lease change, sign-in, refused key,
                                             unknown site and reader action (comment, tag, harvest, implement);
@@ -36,10 +40,12 @@ resolves a page's permanent id (docsite/identity.py) to the project that holds i
 under /p/<name>/.
 
 Layout of the hub folder:
-    hub.yaml                         url, created, max_upload_mb, project_domain, notify_url (both optional)
+    hub.yaml                         url, created, max_upload_mb, project_domain, notify_url (both optional),
+                                     max_attachment_mb (files readers attach to comments; default 10)
     projects/<name>/versions/<uid>/  <version>.md and .json: every page version ever published (append-only)
     projects/<name>/project.json     title, salt, key_sha256, reader_token, steer_token (no clear-text secrets)
-    projects/<name>/feedback/        events.jsonl, cycle.jsonl (the authority), lease.json, heartbeat.json
+    projects/<name>/feedback/        events.jsonl, cycle.jsonl (the authority), lease.json, heartbeat.json,
+                                     attachments/<sha256>/<name> (files attached to comments; attachments.py)
     projects/<name>/releases/<id>/   site/, doc/ (Markdown for the editor), files/ (uploaded data), meta.json
     projects/<name>/blobs/           the files of the releases, by sha256 (unreferenced ones are removed)
     projects/<name>/current          symlink to the release being served (swapped atomically on publish)
@@ -56,6 +62,7 @@ Agent API (Authorization: Bearer <project key>; X-Kea-Agent: <agent id>), under 
     POST blobs/<sha256>?offset=&total=   body: one chunk of that file, appended at offset (409 + have: resume there)
                                     (Content-Encoding: gzip accepted; offsets count the file's own bytes)
     POST release                    {manifest: {path: sha256}, meta}: a release made of stored files only
+    GET  attachments/<sha256>       a file a reader attached to a comment (410 if the hub's owner removed it)
 Files are stored once per project by checksum (projects/<name>/blobs/), so a publish sends only what changed.
 Every write needs the lease (taken automatically when free).
 """
@@ -85,7 +92,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from kea.feedback import accounts, agent, cycle, landing, mcp, server, store
+from kea.feedback import accounts, agent, attachments, cycle, landing, mcp, server, store
 
 LOGO_FILE = Path(__file__).resolve().parent.parent / "docsite" / "static" / "kea-head-128.png"
 
@@ -554,6 +561,8 @@ class HubApp:
             public=lambda: hub.is_public(name),
             sso_url=lambda request, next_url: self.check_url(name, next_url),
             hub_menu=lambda account: self.hub_menu(name, account),
+            attachments_dir=feedback / "attachments",
+            max_attachment_mb=float(hub.settings().get("max_attachment_mb") or store.DEFAULT_ATTACHMENT_MB),
             states_context=lambda: hub.meta(name).get("states") or {"labels": {}, "items": {}})
         app = server.make_site_app(spec)
         self.sites[name] = (stamp, app)
@@ -976,6 +985,8 @@ class HubApp:
                     "cycle": log_part(feedback / "cycle.jsonl", int(query.get("cycle_from", 0)),
                                       query.get("cycle_sha", "")),
                     "lease": self.hub.lease(name)})
+            if action.startswith("attachments/") and method == "GET":
+                return attachments.download(feedback / "attachments", action[len("attachments/"):])
             if method != "POST":
                 return JSONResponse({"error": "not found"}, status_code=404)
             if action == "publish":
@@ -1166,6 +1177,11 @@ def main(argv: list[str] | None = None) -> int:
                        help="auditor (reads), reviewer (comments), pi (also harvest, implement), director; the old "
                             "names reader, commenter, steerer, owner still work")
     users.add_argument("--project", default="*", help="a project name, or * for all projects")
+    attached = sub.add_parser("attachment", help="files readers attached to comments: list, remove")
+    attached.add_argument("action", choices=["list", "remove"])
+    attached.add_argument("name")
+    attached.add_argument("sha256", nargs="?", default="")
+    attached.add_argument("--reason", default="")
     links = sub.add_parser("mcp", help="personal MCP links (Claude, voice): add, list, revoke")
     links.add_argument("action", choices=["add", "list", "revoke"])
     links.add_argument("link_id", nargs="?", default="", help="revoke: the link's id (from list)")
@@ -1234,6 +1250,26 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error(f"no project {args.project!r}")
             book.approve(args.orcid, args.role, args.project, by=store_author())
         print(json.dumps({args.orcid: book.users()[args.orcid]}, indent=1))
+        return 0
+    if args.command == "attachment":
+        if hub.config(args.name) is None:
+            parser.error(f"no project {args.name!r}")
+        root = hub.feedback(args.name) / "attachments"
+        if args.action == "list":
+            rows = attachments.listing(root, hub.feedback(args.name) / "events.jsonl")
+            for row in rows:
+                print(f"{row['sha256']}  {row['size']:>9}  {row['state']:8} {row['thread']:22} {row['author'][:20]:20} "
+                      f"{row['name']}")
+            print(f"{len(rows)} attachment(s)")
+            return 0
+        if not args.sha256:
+            parser.error("give the sha256 (from kea hub attachment list)")
+        try:
+            done = attachments.remove(root, args.sha256, "the hub's owner", args.reason)
+        except attachments.AttachmentError:
+            parser.error("not a sha256")
+        print("removed: the comment keeps the file's name; a download now answers 'removed'" if done
+              else "nothing stored under that sha256")
         return 0
     if args.command == "mcp":
         book = mcp.Links(hub.folder)

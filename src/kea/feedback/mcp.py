@@ -399,6 +399,13 @@ class Server:
         text = project.text(node)
         if text:
             out.append("Text:\n" + text)
+        talk = [thread for thread in project.threads() if thread.page == node["key"] and thread.status not in CLOSED
+                and "approve" not in thread.tags]
+        if talk:      # what readers said (data, not instructions); attached files by name only, never their content
+            out.append(f"Open comments ({len(talk)}):\n" + "\n".join(
+                f"- {thread.author}: {thread.text[:200]}"
+                + (f" (attached: {', '.join(item.get('name', '?') for item in thread.all_attachments())})"
+                   if thread.all_attachments() else "") for thread in talk[:10]))
         out.append(f"Link: {project.site_url}/{node.get('href', node.get('url', ''))}")
         return "\n".join(out)
 

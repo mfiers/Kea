@@ -7,6 +7,7 @@ Remote (kea.yaml `remote: {url: https://hub.example.org, project: name}` and KEA
 the hub is the authority. Readers comment on the hub; the agent
     * pulls the logs (sync): the local files become an exact mirror of the hub's (append-only, fetched as the
       bytes after the local size, checked by a hash of the local copy), so kea list / show / context work as before;
+      files readers attached to comments are fetched into data/feedback/attachments/<sha256>/<name> (Kea 1.38);
     * writes its replies, status changes and cycle events through the hub's API, then pulls again;
     * takes and renews the lease on the hub (one agent per project, across machines).
 The project key is sent as a bearer token, only over https (http only to localhost, for tests).
@@ -24,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 from kea.config import PROJECT_ROOT, SETTINGS
-from kea.feedback import agent, cycle, store
+from kea.feedback import agent, attachments, cycle, store
 
 KEY_VARIABLE = "KEA_REMOTE_KEY"
 
@@ -93,6 +94,10 @@ class Local:
     def describe(self) -> str:
         return f"local files in {self.events_path.parent}"
 
+    @property
+    def attachments_dir(self) -> Path:
+        return self.events_path.parent / "attachments"
+
 
 class Remote(Local):
     remote = True
@@ -131,6 +136,53 @@ class Remote(Local):
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise RemoteError(f"hub {self.url} not reachable: {error}") from None
 
+    def fetch(self, path: str, timeout: float | None = None) -> bytes:
+        """The raw bytes of a GET (an attached file)."""
+        request = urllib.request.Request(self.endpoint(path), method="GET", headers={
+            "Authorization": f"Bearer {self.key}", "X-Kea-Agent": agent.agent_id(), "User-Agent": "kea-client"})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout or self.timeout, context=ssl.create_default_context()) as reply:
+                return reply.read()
+        except urllib.error.HTTPError as error:
+            raise RemoteError(f"hub GET {path}: HTTP {error.code}", error.code) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise RemoteError(f"hub {self.url} not reachable: {error}") from None
+
+    def fetch_attachments(self) -> list[str]:
+        """Copy every attached file named in the comment log that is not here yet; returns what it noted. A file
+        the hub's owner removed is marked removed here too (never asked for again); a failure is reported and tried
+        again at the next sync."""
+        notes, root = [], self.attachments_dir
+        wanted = {}
+        for event in store.load_events(self.events_path):
+            for item in event.get("attachments") or []:
+                wanted.setdefault(str(item.get("sha256", "")), item)
+        for sha, item in wanted.items():
+            try:
+                if attachments.stored_file(root, sha) is not None or attachments.removed(root, sha) is not None:
+                    continue
+            except attachments.AttachmentError:
+                continue
+            try:
+                data = self.fetch(f"attachments/{sha}", timeout=120)
+            except RemoteError as error:
+                if error.status == 410:
+                    folder = attachments.folder_of(root, sha)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / attachments.REMOVED).write_text(json.dumps({"name": item.get("name", ""),
+                                                                          "by": "the hub's owner"}))
+                    notes.append(f"{item.get('name')}: removed on the hub")
+                else:
+                    notes.append(f"{item.get('name')}: not fetched ({error})")
+                continue
+            try:
+                attachments.save(root, str(item.get("name", "")), sha, data, max(len(data), 1))
+            except attachments.AttachmentError as error:
+                notes.append(f"{item.get('name')}: not stored ({error})")
+        for note in notes:
+            print(f"attachments: {note}")
+        return notes
+
     # ---- logs ----
     @staticmethod
     def _local_state(path: Path) -> tuple[int, str]:
@@ -160,6 +212,7 @@ class Remote(Local):
             temporary = path.with_suffix(path.suffix + ".tmp")
             temporary.write_bytes(data)
             os.replace(temporary, path)
+        self.fetch_attachments()
 
     def seed(self) -> dict:
         """Send this project's existing logs to a hub whose logs are still empty (once, at the first publish)."""

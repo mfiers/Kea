@@ -961,11 +961,63 @@
     if (thread && thread.state_label) return el("span", { class: "fb-pill fb-state-" + stateOf(thread) }, thread.state_label);
     return el("span", { class: "fb-pill fb-s-" + status }, STATUS_TEXT[status] || status);
   }
-  function messageView(author, text, createdAt, isQuestion) {
+  function messageView(author, text, createdAt, isQuestion, files) {
     return el("div", { class: "fb-msg" + (author === "claude" ? " fb-claude" : "") },
       el("div", { class: "fb-meta" }, el("b", {}, author === "claude" ? "Claude" : author), " · ", when(createdAt),
         isQuestion ? "" : ""),
-      el("div", { class: "fb-text" }, text));
+      el("div", { class: "fb-text" }, text),
+      files && files.length ? attachmentList(files) : null);
+  }
+
+  // ---------- attached files (Kea 1.38): uploaded first, then named in the comment; always downloaded ----------
+  const ATTACH_TYPES = ".csv,.tsv,.txt,.json,.pdf,.png,.xlsx";
+  function sizeText(bytes) {
+    return bytes < 1024 ? bytes + " B" : bytes < 1048576 ? Math.round(bytes / 1024) + " kB" : (bytes / 1048576).toFixed(1) + " MB";
+  }
+  function attachmentList(files) {
+    return el("ul", { class: "fb-files" }, ...files.map(file => el("li", {},
+      el("a", { href: BASE + "api/attachments/" + file.sha256 + "/" + encodeURIComponent(file.name), download: file.name,
+                rel: "noopener", title: "Download (" + (file.type || "") + ")" }, "📎 " + file.name),
+      " ", el("span", { class: "fb-meta" }, sizeText(file.size || 0)))));
+  }
+  function attachPicker() {
+    const input = el("input", { type: "file", multiple: "", accept: ATTACH_TYPES, class: "fb-attach-input", hidden: "" });
+    const chosen = el("span", { class: "fb-attach-chosen" });
+    const warning = el("div", { class: "fb-attach-warn", hidden: "" },
+      "Files are stored on this site's server with your comment and can be downloaded by everyone who can read the " +
+      "comments. No names, identifiers or other personal data. csv, tsv, txt, json, pdf, png or xlsx; up to 10 MB each.");
+    const button = el("button", { type: "button", class: "fb-secondary fb-attach", title: "Attach a file (a table, a figure, a PDF): " +
+      "stored on this site's server; no personal data", onclick: () => input.click() }, "📎 Attach file");
+    input.addEventListener("change", () => {
+      const files = [...input.files];
+      chosen.textContent = files.map(file => file.name + " (" + sizeText(file.size) + ")").join(", ");
+      warning.hidden = !files.length;
+    });
+    return {
+      button, extra: [input, chosen, warning],
+      files: () => [...input.files],
+      clear: () => { input.value = ""; chosen.textContent = ""; warning.hidden = true; }
+    };
+  }
+  async function sha256Hex(buffer) {
+    if (!(window.crypto && crypto.subtle)) return "";       // plain http: the server takes the file's own checksum
+    const digest = await crypto.subtle.digest("SHA-256", buffer);
+    return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  async function uploadFiles(files) {
+    const stored = [];
+    for (const file of files) {
+      const buffer = await file.arrayBuffer();
+      const headers = { "Content-Type": "application/octet-stream", "X-Kea-Name": encodeURIComponent(file.name) };
+      const sha = await sha256Hex(buffer);
+      if (sha) headers["X-Kea-Sha256"] = sha;
+      const response = await fetch(BASE + "api/attachments", { method: "POST", credentials: "same-origin", headers, body: buffer });
+      let data = {};
+      try { data = await response.json(); } catch (error) { /* not JSON */ }
+      if (!response.ok) throw new Error(data.error || (file.name + ": HTTP " + response.status));
+      stored.push(data.attachment);
+    }
+    return stored;
   }
   function diffView(suggestion) {
     const lines = (suggestion.diff || "").split("\n").filter(line => !line.startsWith("---") && !line.startsWith("+++"));
@@ -1223,10 +1275,10 @@
       box.append(head);
     }
     box.append(tagLine(thread));
-    if (thread.text) box.append(messageView(thread.author, thread.text, thread.created_at, true));
+    if (thread.text) box.append(messageView(thread.author, thread.text, thread.created_at, true, thread.attachments));
     else box.append(el("div", { class: "fb-meta" }, "Tagged by ", el("b", {}, thread.author), " · ", when(thread.created_at)));
     if (thread.suggestion) box.append(diffView(thread.suggestion));
-    for (const reply of thread.replies) box.append(messageView(reply.author, reply.text, reply.created_at));
+    for (const reply of thread.replies) box.append(messageView(reply.author, reply.text, reply.created_at, false, reply.attachments));
     if (!["open", "marked"].includes(thread.status) && thread.status_by) {
       const commitLink = sha => el("a", { href: BASE + "commits/" + sha.split("+")[0] + ".html" }, sha);
       const note = thread.status === "page-changed" && thread.commit
@@ -1245,11 +1297,17 @@
     }
     // reply + resolve
     const textarea = el("textarea", { rows: "2", placeholder: "Reply…", title: "Ctrl+Enter (⌘+Enter) sends · Esc clears" });
+    const replyFiles = attachPicker();
     const actions = el("div", { class: "fb-actions" },
       el("button", { onclick: async () => {
-        if (!textarea.value.trim()) return;
-        await send(() => api("POST", API + "/" + thread.thread_id + "/reply", { text: textarea.value }));
+        if (!textarea.value.trim()) { if (replyFiles.files().length) alertIn("Write a line about the file you attach."); return; }
+        const ok = await send(async () => {
+          const files = replyFiles.files().length ? await uploadFiles(replyFiles.files()) : [];
+          await api("POST", API + "/" + thread.thread_id + "/reply", { text: textarea.value, ...(files.length ? { attachments: files } : {}) });
+        });
+        if (ok) replyFiles.clear();
       } }, "Reply"),
+      replyFiles.button,
       thread.status === "resolved"
         ? el("button", { class: "fb-secondary", onclick: () => send(() =>
             api("POST", API + "/" + thread.thread_id + "/status", { status: "open" })) }, "Reopen")
@@ -1257,9 +1315,9 @@
             api("POST", API + "/" + thread.thread_id + "/status", { status: "resolved" })) }, "Mark resolved"));
     if (thread.status === "marked" && !thread.text && !thread.replies.length) {
       // a bare mark (manuscript section, confirmation): remove it with × on its tag; a note can still be added
-      const more = el("details", { class: "fb-more" }, el("summary", {}, "add a note"), textarea, actions);
+      const more = el("details", { class: "fb-more" }, el("summary", {}, "add a note"), textarea, actions, ...replyFiles.extra);
       box.append(more);
-    } else box.append(textarea, actions);
+    } else box.append(textarea, actions, ...replyFiles.extra);
     return box;
   }
   function renderPanel() {
@@ -1375,15 +1433,21 @@
     if (selection) form.append(el("blockquote", { class: "fb-quote" }, selection.quote));
     const textarea = el("textarea", { rows: "4", title: "Ctrl+Enter (⌘+Enter) sends · Esc cancels", placeholder: selection
       ? "What is unclear, wrong or missing here?" : "A question or remark about this page…" });
+    const picker = attachPicker();
     form.append(textarea, el("div", { class: "fb-actions" },
       el("button", { onclick: async () => {
-        if (!textarea.value.trim()) return;
-        const ok = await send(() => api("POST", API, {
-          page: PAGE, page_title: TITLE, page_commit: COMMIT, text: textarea.value, ...(selection || {})
-        }));
-        if (ok) { textarea.value = ""; if (selection) form.remove(); }
+        if (!textarea.value.trim()) { if (picker.files().length) alertIn("Write a line about the file you attach."); return; }
+        const ok = await send(async () => {
+          const files = picker.files().length ? await uploadFiles(picker.files()) : [];
+          await api("POST", API, {
+            page: PAGE, page_title: TITLE, page_commit: COMMIT, text: textarea.value, ...(selection || {}),
+            ...(files.length ? { attachments: files } : {})
+          });
+        });
+        if (ok) { textarea.value = ""; picker.clear(); if (selection) form.remove(); }
       } }, "Send"),
-      selection ? el("button", { class: "fb-secondary", onclick: () => form.remove() }, "Cancel") : null));
+      picker.button,
+      selection ? el("button", { class: "fb-secondary", onclick: () => form.remove() }, "Cancel") : null), ...picker.extra);
     return form;
   }
 

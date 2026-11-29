@@ -10,6 +10,10 @@ Event types:
     status  a status change: open, answered, page-changed (with the commit), wont-fix, resolved
     tags    the thread's tags replaced by a new list (tags.py); ``mark`` says whether they are all mark tags
 
+A create or reply event may carry ``attachments``: up to MAX_ATTACHMENTS files the reader uploaded first (server.py
+stores each under ``attachments/<sha256>/`` beside the log; Kea 1.38), each {name, sha256, size, type}. The server
+checks that every one was stored before the event is written; the event keeps only the facts, never the bytes.
+
 A create event may carry ``tags`` (then the text is optional) and ``mark``. A thread whose tags are all mark tags
 (``mark: true``, decided by the server from the site's tag list) has the status ``marked``: a label for later use
 (the manuscript), not a request; it turns ``open`` when a task tag is added, and back when the task tags go.
@@ -42,6 +46,13 @@ MAX_CONTEXT = 200
 MAX_NAME = 60
 MAX_PAGE = 300
 MAX_SOURCE = 200_000                 # suggested edits: the whole page's Markdown
+MAX_ATTACHMENTS = 5                  # files per comment or reply
+MAX_ATTACHMENT_NAME = 120
+DEFAULT_ATTACHMENT_MB = 10           # per file; hub.yaml max_attachment_mb, kea.yaml attachment_max_mb
+# the kinds of file a reader may attach, by extension (the only thing that decides the type)
+ATTACHMENT_TYPES = {".csv": "text/csv", ".tsv": "text/tab-separated-values", ".txt": "text/plain",
+                    ".json": "application/json", ".pdf": "application/pdf", ".png": "image/png",
+                    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 _write_lock = threading.Lock()
 
@@ -56,6 +67,7 @@ class Message:
     text: str
     created_at: str
     event_id: str
+    attachments: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -82,6 +94,11 @@ class Thread:
     tags: list[str] = field(default_factory=list)
     author_id: str = ""                    # ORCID iD of the author when signed in on a hub
     replies: list[Message] = field(default_factory=list)
+    attachments: list[dict] = field(default_factory=list)   # files sent with the first message: {name, sha256, size, type}
+
+    def all_attachments(self) -> list[dict]:
+        """The files of the thread's first message and of every reply, in order."""
+        return list(self.attachments) + [item for reply in self.replies for item in reply.attachments]
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -120,6 +137,46 @@ def _offset(value: Any, name: str) -> int | None:
     if number < 0:
         raise FeedbackError(f"{name} must be >= 0")
     return number
+
+
+def attachment_name(value: Any) -> str:
+    """A file name safe to store and to offer for download: no folders, no control characters, an allowed type."""
+    name = re.sub(r"[\x00-\x1f\x7f/\\:]", "_", str(value or "")).strip().lstrip(".")
+    if not name:
+        raise FeedbackError("the attached file has no name")
+    if len(name) > MAX_ATTACHMENT_NAME:
+        stem, dot, extension = name.rpartition(".")
+        name = stem[: MAX_ATTACHMENT_NAME - len(extension) - 1] + dot + extension
+    if Path(name).suffix.lower() not in ATTACHMENT_TYPES:
+        raise FeedbackError(f"{name}: only {', '.join(sorted(ATTACHMENT_TYPES))} files can be attached")
+    return name
+
+
+def clean_attachments(value: Any) -> list[dict[str, Any]]:
+    """The attachments of an event, checked: a list of at most MAX_ATTACHMENTS {name, sha256, size, type}."""
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list):
+        raise FeedbackError("attachments must be a list")
+    if len(value) > MAX_ATTACHMENTS:
+        raise FeedbackError(f"at most {MAX_ATTACHMENTS} files per message")
+    result = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise FeedbackError("each attachment must be an object")
+        name = attachment_name(item.get("name"))
+        sha = str(item.get("sha256") or "").lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            raise FeedbackError(f"{name}: sha256 must be 64 hex digits")
+        try:
+            size = int(item.get("size"))
+        except (TypeError, ValueError) as error:
+            raise FeedbackError(f"{name}: size must be a number of bytes") from error
+        if size < 0:
+            raise FeedbackError(f"{name}: size must be >= 0")
+        result.append({"name": name, "sha256": sha, "size": size,
+                       "type": ATTACHMENT_TYPES[Path(name).suffix.lower()]})
+    return result
 
 
 def load_events(path: Path | None = None) -> list[dict[str, Any]]:
@@ -175,6 +232,8 @@ def append_event(event: dict[str, Any], path: Path | None = None) -> dict[str, A
                 "end": _offset(event.get("end"), "end"),
                 "text": _clean(event.get("text"), MAX_TEXT, "text"),
             })
+            if attached := clean_attachments(event.get("attachments")):
+                stored["attachments"] = attached
             stored.update(_tags_of(event))
             if not stored["text"] and not stored.get("tags"):
                 raise FeedbackError("text is required (or at least one tag)")
@@ -197,6 +256,8 @@ def append_event(event: dict[str, Any], path: Path | None = None) -> dict[str, A
             stored["thread_id"] = thread_id
             if event_type == "reply":
                 stored["text"] = _clean(event.get("text"), MAX_TEXT, "text", required=True)
+                if attached := clean_attachments(event.get("attachments")):
+                    stored["attachments"] = attached
             elif event_type == "tags":
                 stored.update(_tags_of(event))
                 stored.setdefault("tags", [])
@@ -247,14 +308,15 @@ def fold(events: list[dict[str, Any]]) -> dict[str, Thread]:
                 page_title=event.get("page_title", ""),
                 quote=event.get("quote", ""), prefix=event.get("prefix", ""), suffix=event.get("suffix", ""),
                 start=event.get("start"), end=event.get("end"), suggestion=event.get("suggestion"),
-                author_id=event.get("author_id", ""))
+                author_id=event.get("author_id", ""), attachments=list(event.get("attachments") or []))
             _retag(result[thread_id], event.get("tags") or [], bool(event.get("mark")))
         elif thread_id in result:
             thread = result[thread_id]
             if event.get("type") == "reply":
                 thread.replies.append(Message(author=event.get("author", ""), text=event.get("text", ""),
                                               created_at=event.get("created_at", ""),
-                                              event_id=event.get("event_id", "")))
+                                              event_id=event.get("event_id", ""),
+                                              attachments=list(event.get("attachments") or [])))
             elif event.get("type") == "tags":
                 _retag(thread, event.get("tags") or [], bool(event.get("mark")))
             elif event.get("type") == "status":

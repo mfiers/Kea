@@ -16,9 +16,14 @@ implementation is requested or running, new comments, replies and status changes
 API (JSON):
     GET  /api/threads?page=<path>   threads of one page (all pages without ?page=)
     POST /api/threads               {page, page_title, page_commit, page_version, quote, prefix, suffix, start, end,
-                                    text, tags}; the tag go (Approve & go, 1.28-1.30) is refused since 1.31 (400)
+                                    text, tags, attachments}; the tag go (Approve & go, 1.28-1.30) is refused since 1.31 (400)
                                     (text optional with tags; tags checked against the site's _feedback/tags.json)
-    POST /api/threads/<id>/reply    {text}
+    POST /api/threads/<id>/reply    {text, attachments}
+    POST /api/attachments           body: the file itself; X-Kea-Name (URL-encoded) and X-Kea-Sha256 headers. Stores
+                                    it once by checksum (attachments.py; csv, tsv, txt, json, pdf, png, xlsx; 10 MB
+                                    by default) and answers {attachment: {name, sha256, size, type}}, which the
+                                    comment or reply then names in attachments: [...] (Kea 1.38)
+    GET  /api/attachments/<sha256>/<name>   the file, always as a download (410 when the hub's owner removed it)
     POST /api/threads/<id>/tags     {tags}: replace the thread's tags (marks may change while comments are paused)
     GET  /id/<uid>                  redirect to the page with that permanent id (/id/<uid>.json: its public facts)
     POST /api/threads/<id>/status   {status, note}   (readers may set resolved or open)
@@ -75,7 +80,7 @@ from starlette.staticfiles import StaticFiles
 
 from kea.config import PROJECT_ROOT, SETTINGS, SITE_DIR
 from kea import __version__
-from kea.feedback import cycle, states, store, tags
+from kea.feedback import attachments, cycle, states, store, tags
 
 PROJECT = PROJECT_ROOT
 AUTH_COOKIE = "fb_auth"
@@ -245,6 +250,8 @@ class SiteSpec:
     public: Callable[[], bool] | None = None   # kea hub: True = pages readable without a login (kea hub public)
     sso_url: Callable[[Request, str], str | None] | None = None   # kea hub: ask the hub for its ORCID session
     hub_menu: Callable[[dict | None], dict] | None = None   # kea hub: {home, projects} for the reader's name menu
+    attachments_dir: Path | None = None    # files attached to comments; None = attachments/ beside the comment log
+    max_attachment_mb: float = store.DEFAULT_ATTACHMENT_MB
 
 
 def make_app(site_dir: Path, events_path: Path, password: str, cycle_path: Path | None = None,
@@ -254,7 +261,9 @@ def make_app(site_dir: Path, events_path: Path, password: str, cycle_path: Path 
                                   heartbeat_path=heartbeat_path, title=str(SETTINGS["title"]),
                                   reader_token=auth_token(password) if password else "",
                                   steer_token=steer_token(steer_password) if steer_password else "",
-                                  source_root=PROJECT, files_root=PROJECT, source_commit=git_commit_of))
+                                  source_root=PROJECT, files_root=PROJECT, source_commit=git_commit_of,
+                                  max_attachment_mb=float(SETTINGS.get("attachment_max_mb")
+                                                          or store.DEFAULT_ATTACHMENT_MB)))
 
 
 def git_commit_of(relative: str) -> str:
@@ -268,6 +277,7 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                                                          spec.heartbeat_path)
     token = spec.reader_token
     throttle = LoginThrottle()
+    attachment_root = spec.attachments_dir or events_path.parent / "attachments"
 
     def auth_token_for(password: str) -> str:
         return auth_token(password, spec.salt)
@@ -517,6 +527,28 @@ def make_site_app(spec: SiteSpec) -> Starlette:
             raise store.FeedbackError("the name 'claude' is reserved for replies written by the assistant")
         return name
 
+    def attached(body: dict) -> dict:
+        """The attachments a comment or reply names, each uploaded before (POST /api/attachments)."""
+        items = store.clean_attachments(body.get("attachments"))
+        return {"attachments": attachments.check_stored(attachment_root, items)} if items else {}
+
+    async def upload(request: Request) -> Response:
+        try:
+            _author(request)
+            name = unquote(request.headers.get("x-kea-name", ""))
+            sha = request.headers.get("x-kea-sha256", "").strip().lower()
+            limit = attachments.limit_bytes(spec.max_attachment_mb)
+            data = await attachments.read_body(request, limit)
+            facts = await run_in_threadpool(attachments.save, attachment_root, name, sha, data, limit)
+        except attachments.AttachmentError as error:
+            return JSONResponse({"error": str(error)}, status_code=error.status)
+        except store.FeedbackError as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
+        return JSONResponse({"attachment": facts})
+
+    async def get_attachment(request: Request) -> Response:
+        return attachments.download(attachment_root, request.path_params["sha"], request.path_params.get("name", ""))
+
     async def create_thread(request: Request) -> Response:
         try:
             body = await _body(request)
@@ -528,7 +560,7 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                 return JSONResponse({"error": GO_REMOVED}, status_code=400)
             event = await append(request, {**{key: body.get(key) for key in (
                 "page", "page_title", "page_commit", "page_version", "quote", "prefix", "suffix", "start", "end", "text")},
-                **fields, "type": "create", "author": _author(request)}, events_path)
+                **fields, **attached(body), "type": "create", "author": _author(request)}, events_path)
         except store.FeedbackError as error:
             return JSONResponse({"error": str(error)}, status_code=400)
         return await thread_json(event["thread_id"])
@@ -540,7 +572,7 @@ def make_site_app(spec: SiteSpec) -> Starlette:
         try:
             body = await _body(request)
             await append(request, {"type": "reply", "thread_id": thread_id, "text": body.get("text"),
-                                "author": _author(request)}, events_path)
+                                   **attached(body), "author": _author(request)}, events_path)
         except store.FeedbackError as error:
             return JSONResponse({"error": str(error)}, status_code=400)
         return await thread_json(thread_id)
@@ -654,6 +686,9 @@ def make_site_app(spec: SiteSpec) -> Starlette:
         Route("/api/threads/{thread_id}/reply", reply, methods=["POST"]),
         Route("/api/threads/{thread_id}/status", set_status, methods=["POST"]),
         Route("/api/threads/{thread_id}/tags", set_tags, methods=["POST"]),
+        Route("/api/attachments", upload, methods=["POST"]),
+        Route("/api/attachments/{sha}", get_attachment, methods=["GET"]),
+        Route("/api/attachments/{sha}/{name}", get_attachment, methods=["GET"]),
         Mount("/", StaticFiles(directory=site_dir, html=True, check_dir=False)),
     ]
     return Starlette(routes=routes, middleware=[Middleware(PasswordGate, token=token, account=spec.account,
