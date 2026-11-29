@@ -175,6 +175,7 @@ table.nodes tr.st-good{border-left-color:#2e9e5b}table.nodes tr.st-bad{border-le
 .retired-notice{margin:10px 0 14px;padding:10px 14px;border:1px solid #8a8f99;border-left:5px solid #6b7180;border-radius:6px;background:rgba(107,113,128,.08);font-size:14px}
 .kea-keys{position:fixed;z-index:1000;top:60px;right:16px;width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 80px);overflow:auto;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:12px 16px;font-size:.9em}
 .kea-keys h2{margin:0 0 4px;font-size:1.1em}
+.kea-back-graph{position:fixed;left:44px;bottom:16px;z-index:48;font:600 14px/1 system-ui,sans-serif;color:#fff;background:#1d2330;border:0;border-radius:18px;padding:9px 15px;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer}.kea-back-graph:hover{background:#2c3446}.kea-back-graph:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (max-width:760px){.kea-back-graph{left:12px;bottom:12px}}@media print{.kea-back-graph{display:none}}
 .kea-jump input{width:100%;box-sizing:border-box;margin:6px 0 4px;padding:7px 10px;font:15px system-ui,sans-serif;border:1px solid var(--line);border-radius:6px}.kea-jump input:focus{outline:2px solid var(--accent);outline-offset:0}.kea-jump-list{list-style:none;margin:0 0 6px;padding:0}.kea-jump-list li{padding:4px 8px;border-radius:5px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kea-jump-list li.on,.kea-jump-list li:hover{background:#eef1f5}.kea-jump-list li.none{cursor:default;color:var(--muted)}.kea-jump-list b{display:inline-block;min-width:2.6em}.kea-keys h3{margin:12px 0 4px;font-size:.95em;color:var(--muted)}
 .kea-keys p{margin:0;color:var(--muted)}.kea-keys table{display:table;border-collapse:collapse;width:100%;margin:0;border:0;table-layout:fixed}.kea-keys td{padding:3px 6px 3px 0;vertical-align:top;border:0;white-space:normal;background:none}
 .kea-keys td:first-child{width:44px}.kea-keys small{color:var(--muted)}.kea-keys tr.off{opacity:.4}.kea-keys kbd{display:inline-block;min-width:1.4em;text-align:center;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;font:inherit;font-size:.9em}
@@ -234,8 +235,6 @@ h2 .count{font:600 12px system-ui,sans-serif;color:var(--muted);background:var(-
 .tab-panel>section.about:first-child h2,.tab-panel>section:first-child>h2:first-child{margin-top:6px}
 .js table.nodes tr.pg-off{display:none!important}.kind-filter{margin:8px 0 2px}
 /* a page shown inside the graph view's zoom (explore.js): only the page, no menu bar, crumbs, strips or corner plan */
-.kea-embed .topbar,.kea-embed .kindbar,.kea-embed nav.crumbs,.kea-embed .qstrip,.kea-embed .kea-thumb,.kea-embed .kea-stepbar,.kea-embed .fb-banner{display:none!important}
-.kea-embed body.has-kindbar{padding-left:0}.kea-embed main{padding-top:18px}.kea-embed{scroll-padding-top:12px}
 @media print{.js .tab-panel:not(.on){display:block}.sep-tab:not(.on){display:none}.tab-panel:not(.on)::before{content:attr(data-label);display:block;font:700 12px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.1em;border-top:3px solid var(--kc,#556);margin-top:24px;padding-top:4px}.obj-pager,.kind-filter{display:none}.js table.nodes tr.pg-off{display:table-row!important}}
 """
 
@@ -473,7 +472,7 @@ def topbar(prefix: str, project: str | None = None, tree: Tree | None = None, no
     # Graph: the whole site as one tree to walk with the keyboard (explore.html, explore.js), opened at this page
     graph_at = f"#{node.key}" if node is not None else (f"#{tree.projects[project].key}" if project and tree and project in tree.projects else "")
     right.append(f"<a class='graph-link' href='{prefix}explore.html{esc(graph_at)}' title='g g · Every page as one graph, "
-                 "walked with the arrow keys; Space opens a page, Esc goes back'>Graph</a>")
+                 "walked with the arrow keys; Space opens a page'>Graph</a>")
     right.append(group(link("Map", f"{target}/map.html" if target else None, "The experiment as a tree"), [
         link("Relations", f"{target}/relations.html" if target else None, "The graph of relations"),
         link("Objects", f"{target}/objects.html" if target else None, "Every page of the experiment, by type"),
@@ -612,7 +611,7 @@ def page(title: str, body: str, prefix: str, project: str | None = None, tree: T
             f"<meta name='viewport' content='width=device-width,initial-scale=1'><title>{esc(title)}</title>"
             f"<link rel='icon' href='{prefix}_assets/kea-badge.ico'>"
             f"<style>{font_faces(prefix)}{CSS}</style><script defer src='{prefix}_assets/kea.js'></script>"
-            f"<script>document.documentElement.classList.add('js');try{{if(parent!==window&&parent.keaExplore)document.documentElement.classList.add('kea-embed')}}catch(e){{}}</script></head><body{' class=has-kindbar' if kindbar else ''}>{kindbar}"
+            f"<script>document.documentElement.classList.add('js');</script></head><body{' class=has-kindbar' if kindbar else ''}>{kindbar}"
             f"{topbar(prefix, project, tree, node, here)}{main}{body}</main></body></html>")
 
 

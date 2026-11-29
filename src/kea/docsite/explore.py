@@ -1,5 +1,5 @@
 """The graph view (explore.html): every page of the site as one horizontal tree that the reader scrolls and walks
-with the keyboard, zooming into a page to read, comment and sign it.
+with the keyboard; a click or Space opens the regular page (Kea 1.38.5), which has a way back to the same place.
 
 `graph(tree, hrefs)` is what kea build writes to `_graph.json` for explore.js. Each page gets one *tree parent*,
 so the graph can be drawn as a tree, left to right along the route of an experiment:
@@ -154,7 +154,6 @@ def graph(tree: Tree, hrefs: dict[str, str]) -> dict:
 CSS = """
 body:has(#xg) main{max-width:none;padding:0;margin:0}
 body:has(#xg) .fb-dock,body:has(#xg) .fb-panel{display:none!important}
-body.xg-zoomed .xg-tip,body.xg-zoomed .xg-mini{display:none}
 .xg{position:fixed;left:0;right:0;bottom:0;top:var(--xg-top,44px);overflow:auto;background:#f6f7f9;outline:none;
  font-family:system-ui,sans-serif;overscroll-behavior:contain}
 .xg.panning{cursor:grabbing;user-select:none}
@@ -208,19 +207,6 @@ body.xg-zoomed .xg-tip,body.xg-zoomed .xg-mini{display:none}
  border-radius:8px;padding:8px 12px;font:13px/1.45 system-ui,sans-serif;box-shadow:0 2px 10px rgba(20,30,50,.2)}
 .xg-tip b{color:#fff}.xg-tip .k{display:inline-block;border:1px solid #59607a;border-radius:4px;padding:0 4px;margin:0 1px;font:11px/16px ui-monospace,monospace;color:#cfd3dd}
 .xg-tip .why{color:#aeb4c2}
-.xg-zoom-dim{position:fixed;inset:0;top:var(--xg-top,44px);background:rgba(30,34,48,.34);z-index:20;opacity:0;transition:opacity .22s}
-.xg-zoom-dim.on{opacity:1}
-.xg-zoom{position:fixed;z-index:21;background:#fff;border-radius:10px;box-shadow:0 12px 48px rgba(10,15,30,.35);overflow:hidden;
- display:flex;flex-direction:column;transform-origin:0 0}
-.xg-zoom.anim{transition:transform .26s cubic-bezier(.2,.7,.2,1),opacity .26s}
-.xg-zoom header{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid #e4e7ec;font:14px system-ui,sans-serif}
-.xg-zoom header .tg{color:#fff;border-radius:5px;padding:3px 7px;font:700 13px/1 system-ui,sans-serif}
-.xg-zoom header .ttl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
-.xg-zoom header a,.xg-zoom header button{font:13px system-ui,sans-serif;color:#1f5f99;background:none;border:0;cursor:pointer;padding:4px 6px;white-space:nowrap}
-.xg-zoom header button.back{border:1px solid #c9ced8;border-radius:6px;color:#1e2230}
-.xg-zoom .wait{flex:1;padding:28px 40px;color:#5d6475;font:15px/1.5 system-ui,sans-serif}
-.xg-zoom iframe{flex:1;border:0;width:100%;background:#fff;opacity:0;transition:opacity .15s}
-.xg-zoom iframe.ready{opacity:1}
 .xg-find{position:fixed;left:50%;top:calc(var(--xg-top,44px) + 14px);transform:translateX(-50%);z-index:30;width:min(560px,calc(100vw - 32px));
  background:#fff;border-radius:10px;box-shadow:0 10px 40px rgba(10,15,30,.3);overflow:hidden;font:14px system-ui,sans-serif}
 .xg-find input{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid #e4e7ec;padding:12px 14px;font:15px system-ui,sans-serif;outline:none}
@@ -237,6 +223,5 @@ body.xg-zoomed .xg-tip,body.xg-zoomed .xg-mini{display:none}
 .xg-help td:first-child{white-space:nowrap!important;width:1%}
 .xg-help kbd{display:inline-block;border:1px solid #c9ced8;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:12px/18px ui-monospace,monospace;margin-right:2px}
 .xg-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px;color:#3a3f4b}
-@media (prefers-reduced-motion:reduce){.xg-zoom.anim,.xg-zoom-dim,.xg-zoom iframe{transition:none}}
 @media (max-width:700px){.xg-tip{display:none}.xg-mini{display:none}}
 """

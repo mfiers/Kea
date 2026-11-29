@@ -5,11 +5,9 @@
  * Walking it follows the scientific logic: → goes to what follows from this page (a question's hypotheses, the step
  * that tests a hypothesis, the result a step made, the conclusion a result supports), ← to what it rests on, ↑ ↓ to
  * the page above or below in the same stage. The selected page lights up what it rests on (blue) and what rests on it
- * (orange). Space (or a click) zooms into the page itself, where you read, comment and sign as on the page; Esc
- * zooms back out to the same place. n goes to the next page that waits for a sign-off, top down.
- *
- * The page inside the zoom is the site's own page in an iframe; render.page marks it kea-embed (no menu bar, no
- * crumbs) and kea.js sends its Esc here (window.keaExplore.close). */
+ * (orange). Space (or a click) opens the page itself, the regular page (Kea 1.38.5: no page inside the graph any
+ * more); its "◂ Graph" button, Esc or the browser's Back come back here, at that page. n goes to the next page that
+ * waits for a sign-off, top down. */
 (function () {
   "use strict";
   const root = document.getElementById("xg");
@@ -45,7 +43,7 @@
 
   let data = null, byKey = {}, incoming = {}, downMap = {}, byPath = {};
   let bands = [], pos = {}, colX = [], usedCols = [], worldW = 0, worldH = 0;
-  let selected = null, scale = 1, fitted = false, zoom = null, signing = new Set(), signOrder = [];
+  let selected = null, scale = 1, fitted = false, signing = new Set(), signOrder = [];
   const lastChild = {};
   const folded = new Set(load("kea-xg-folded", null) || []);
   const unfoldedOnce = new Set(load("kea-xg-unfolded", null) || []);
@@ -73,20 +71,7 @@
   const label = (node) => (node.tag ? node.tag + " " : "") + node.title;
 
   /* ------------------------------------------------------------------ data */
-  /* The graph opened inside the graph's own zoom (g g in a page there, a link to index.html, which forwards here):
-     never a graph within the graph. The outer graph closes its zoom and goes to the page asked for. */
-  function insideTheGraph() {
-    try {
-      if (parent === window || !parent.keaExplore) return false;
-      const [key] = fromHash();
-      parent.keaExplore.close();
-      if (key) parent.keaExplore.select(key);
-      return true;
-    } catch (error) { return false; }                 // another origin: not our graph
-  }
-
   async function start() {
-    if (insideTheGraph()) return;
     placeBelowBar();
     window.addEventListener("resize", () => {
       placeBelowBar();
@@ -125,14 +110,14 @@
     if (start && start !== hashKey && byKey[start].band && shut(columnOf(byKey[start])) && !byKey[start].pseudo)
       start = byKey[start].band.lead.key;               // not named in the address: its question, the column stays shut
     if (start) select(start, { instant: true, center: true });
-    if (openIt && selected) openZoom(selected);
+    if (openIt && selected) { openPage(selected, true); return; }    // an old link to the zoom: the page itself
     window.addEventListener("kea-status", (event) => { live(event.detail); placeBelowBar(); });
     if (window.keaStatus) live(window.keaStatus);
     window.addEventListener("hashchange", () => {
       const [key, open] = fromHash();
       if (!key || !byKey[key]) return;
       if (key !== selected) select(key, { center: true });
-      if (open && !(zoom && zoom.key === key)) openZoom(key);
+      if (open) openPage(key, true);
     });
   }
 
@@ -375,7 +360,7 @@
     drawEdges();
     if (selected) {
       mark(selected);
-      if (!zoom && nodeEls[selected] && (document.activeElement === document.body || !document.activeElement)) nodeEls[selected].focus({ preventScroll: true });
+      if (nodeEls[selected] && (document.activeElement === document.body || !document.activeElement)) nodeEls[selected].focus({ preventScroll: true });
     }
     drawMini();
   }
@@ -521,9 +506,9 @@
     mark(key);
     drawEdges();
     const item = nodeEls[key];
-    if (item && !zoom) item.focus({ preventScroll: true });
+    if (item) item.focus({ preventScroll: true });
     reveal(key, options);
-    if (!zoom) setHash(key, false);
+    setHash(key, false);
     drawMini();
   }
   function setHash(key, open) {
@@ -680,9 +665,9 @@
   function activate(key) {
     const node = byKey[key];
     if (!node) return;
-    if (node.pseudo && node.key.endsWith("#empty")) { openZoom(node.band.experiment); return; }   // Start here: the brief
+    if (node.pseudo && node.key.endsWith("#empty")) { openPage(node.band.experiment); return; }   // Start here: the brief
     if (node.pseudo) { toggleFold(node.band); return; }
-    openZoom(key);
+    openPage(key);
   }
 
   /* ------------------------------------------------------------------ folding and fitting */
@@ -740,114 +725,18 @@
     flash(fitted ? "The whole graph: f again for full size; Space opens the selected page." : "Full size.");
   }
 
-  /* ------------------------------------------------------------------ the zoom */
-  function zoomRect() {
-    const top = topOffset();
-    const narrow = window.innerWidth < 700;
-    const side = narrow ? 0 : Math.max(16, Math.round(window.innerWidth * 0.06));
-    const gap = narrow ? 0 : 14;
-    return { left: side, top: top + gap, width: window.innerWidth - 2 * side, height: window.innerHeight - top - 2 * gap };
-  }
-  function openZoom(key) {
+  /* ------------------------------------------------------------------ opening a page */
+  /* The regular page, in this tab. The address keeps the selected page first, so Back (and the page's "◂ Graph"
+     button, kea.js) come back to the same place; kea-graph-trail tells the pages of this tab to show that button. */
+  function openPage(key, replace = false) {
     const node = byKey[key];
     if (!node || node.pseudo || !node.href) return;
-    if (zoom) { zoom.load(key); return; }
-    reveal(key, { instant: true });
-    const item = nodeEls[key];
-    const from = item ? item.getBoundingClientRect() : null;
-    const target = zoomRect();
-    const dim = el("div", { class: "xg-zoom-dim", onclick: () => closeZoom() });
-    const header = el("header");
-    const waiting = el("div", { class: "wait" });
-    const panel = el("div", { class: "xg-zoom", role: "dialog", "aria-modal": "true", "aria-label": label(node),
-      style: `left:${target.left}px;top:${target.top}px;width:${target.width}px;height:${target.height}px` }, header, waiting);
-    document.body.append(dim, panel);
-    let frame = null;
-    zoom = { key, panel, dim, header };
-    document.body.classList.add("xg-zoomed");
-    zoom.load = (pageKey) => {
-      const page = byKey[pageKey];
-      zoom.key = pageKey;
-      fillHeader(page);
-      waiting.hidden = false;
-      waiting.replaceChildren(el("p", {}, el("b", {}, label(page))), page.short ? el("p", {}, page.short) : "", el("p", {}, "Opening the page …"));
-      if (frame) frame.remove();
-      frame = el("iframe", { title: label(page), src: page.href });
-      frame.addEventListener("load", () => frameLoaded(frame, waiting));
-      panel.append(frame);
-      zoom.frame = frame;
-      setHash(pageKey, true);
-    };
-    zoom.load(key);
-    if (from && !reduced) {
-      const sx = from.width / target.width, sy = from.height / target.height;
-      panel.style.transform = `translate(${from.left - target.left}px,${from.top - target.top}px) scale(${sx},${sy})`;
-      panel.style.opacity = "0.6";
-      panel.getBoundingClientRect();
-      panel.classList.add("anim");
-      panel.style.transform = ""; panel.style.opacity = "";
-    }
-    requestAnimationFrame(() => dim.classList.add("on"));
-    header.querySelector("button.back").focus({ preventScroll: true });
+    setHash(key, false);
+    try { sessionStorage.setItem("kea-graph-trail", key); } catch (error) { /* storage blocked: no button, Back works */ }
+    const url = new URL(node.href, location.href).href;
+    if (replace) location.replace(url); else location.href = url;
   }
-  function fillHeader(page) {
-    const colour = COLOUR[page.type] || "#5d6475";
-    zoom.header.replaceChildren(
-      el("span", { class: "tg", style: `background:${colour}` }, page.tag || KIND[page.type] || ""),
-      el("span", { class: "ttl", title: page.title }, page.title),
-      el("a", { href: page.href, title: "This page on its own, with the menu bar (v)" }, "Open as page ↗ · v"),
-      el("button", { class: "back", type: "button", title: "Esc · back to the graph, at this page", onclick: () => closeZoom() }, "← Graph · Esc"));
-  }
-  function frameLoaded(frame, waiting) {
-    if (!zoom || zoom.frame !== frame) return;
-    let path = "", title = "";
-    try { path = frame.contentWindow.location.pathname; title = frame.contentDocument.title; } catch (error) { /* another origin */ }
-    const key = byPath[path] || byPath[path.replace(/\/$/, "/index.html")];
-    if (key) {                                        // Approve & next, or a link to another page: the graph follows
-      if (key !== zoom.key) { zoom.key = key; select(key, { instant: true }); setHash(key, true); }
-      fillHeader(byKey[key]);
-    } else {                                          // a place that is not a page of the graph (Plan, a data file)
-      zoom.header.querySelector(".ttl").textContent = title || path.split("/").pop() || "…";
-      zoom.header.querySelector(".tg").hidden = true;
-      const open = zoom.header.querySelector("a");
-      if (open) open.href = path || open.href;
-    }
-    waiting.hidden = true;
-    frame.classList.add("ready");
-    let ours = false;                                  // a site page has kea.js and sends its Esc here; anything else
-    try { ours = !!frame.contentDocument.querySelector("script[src*='kea.js']"); } catch (error) { ours = false; }
-    if (ours) { try { frame.contentWindow.focus(); } catch (error) { /* another origin */ } }
-    else zoom.header.querySelector("button.back").focus({ preventScroll: true });
-  }
-  function closeZoom() {
-    if (!zoom) return;
-    const { panel, dim, key } = zoom;
-    zoom = null;
-    document.body.classList.remove("xg-zoomed");
-    if (byKey[key] && key !== selected) select(key, { instant: true });
-    else if (selected) reveal(selected, { instant: true });
-    setHash(selected, false);
-    const item = nodeEls[selected];
-    dim.classList.remove("on");
-    const finish = () => { panel.remove(); dim.remove(); };
-    if (item && !reduced) {
-      const to = item.getBoundingClientRect(), from = panel.getBoundingClientRect();
-      panel.classList.add("anim");
-      panel.style.transform = `translate(${to.left - from.left}px,${to.top - from.top}px) scale(${to.width / from.width},${to.height / from.height})`;
-      panel.style.opacity = "0";
-      setTimeout(finish, 270);
-    } else finish();
-    if (item) item.focus({ preventScroll: true });
-    if (window.keaPollStatus) window.keaPollStatus();
-  }
-  window.keaExplore = { close: closeZoom, select: (key) => select(key), open: (key) => { select(key); openZoom(key); },
-    openAsPage: () => { if (zoom) openAsPage(zoom.key); },
-    signStep: (direction) => {                         // n / p inside the zoomed page: the next page to sign, same panel
-      const key = nextToSign(direction);
-      if (!key) return;
-      select(key, { instant: true });
-      if (zoom) zoom.load(key); else openZoom(key);
-    } };
+  window.keaExplore = { select: (key) => select(key) };
 
   /* ------------------------------------------------------------------ live sign-offs (cycle.js status) */
   function live(status) {
@@ -886,18 +775,14 @@
     input.addEventListener("keydown", (event) => {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeFind(); }
       else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (hits.length) { at = (at + (event.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; draw(); } }
-      else if (event.key === "Enter" && hits[at]) { event.preventDefault(); const key = hits[at]; closeFind(); select(key, { center: true }); if (event.shiftKey) openZoom(key); }
+      else if (event.key === "Enter" && hits[at]) { event.preventDefault(); const key = hits[at]; closeFind(); select(key, { center: true }); if (event.shiftKey) openPage(key); }
     });
     input.focus();
   }
   function closeFind() {
     if (!finder) return;
     finder.remove(); finder = null;
-    if (selected && nodeEls[selected] && !zoom) nodeEls[selected].focus({ preventScroll: true });
-  }
-  function openAsPage(key) {                            // v: the page on its own, as a regular page
-    const node = byKey[key];
-    if (node && node.href && !node.pseudo) location.href = new URL(node.href, location.href).href;
+    if (selected && nodeEls[selected]) nodeEls[selected].focus({ preventScroll: true });
   }
   function toggleHelp() {
     if (help) { help.remove(); help = null; return; }
@@ -911,9 +796,7 @@
         row(["←", "a"], "What it rests on, back towards the question"),
         row(["↑", "w", "↓", "s"], "The page above or below in the same column (the same stage)"),
         row(["PgUp", "PgDn"], "The previous or next question"),
-        row(["Space", "Enter"], "Open the page (zoom in): read, comment, sign. A click does the same"),
-        row(["Esc"], "Back to the graph, at the same place"),
-        row(["v"], "Open the selected page on its own, as a regular page with the menu bar (also inside the zoom)"),
+        row(["Space", "Enter"], "Open the page: read, comment, sign. A click does the same; on the page, Esc, Back or ◂ Graph come back here, at that page"),
         row(["n", "p"], "The next or previous page that waits for a sign-off, top down"),
         row(["/"], "Find a page by its tag or title (Shift+Enter opens it)"),
         row(["o"], "Fold or open this question's band; O: only this question open (again: all open)"),
@@ -940,13 +823,6 @@
     if (event.key === "g") { goPending = Date.now(); return; }      // kea.js: g, then a place
     if (Date.now() - goPending < 1500) { goPending = 0; return; }   // the key after g belongs to kea.js's menu
     const stop = () => { event.preventDefault(); event.stopImmediatePropagation(); };
-    if (zoom) {                                         // the page has the keys while it is open; here only Esc
-      if (event.key === "Escape") { stop(); closeZoom(); }
-      else if (event.key === "v" && !event.ctrlKey && !event.metaKey && !event.altKey) { stop(); openAsPage(zoom.key); }
-      else if (zoom.panel.contains(event.target) && ["Enter", " ", "Tab", "Shift"].includes(event.key)) return;   // its buttons and links
-      else if (!["Tab", "Shift"].includes(event.key)) stop();
-      return;
-    }
     if (finder) closeFind();
     // the graph's keys only when the graph (or nothing in particular) has the focus, not a link in the menu bar
     const onGraph = event.target === document.body || event.target === document.documentElement || root.contains(event.target);
@@ -968,7 +844,7 @@
       case "o": toggleFold(byKey[selected].band || (pos[selected] && pos[selected].band)); break;
       case "O": foldOthers(); break;
       case "f": toggleFit(); break;
-      case "v": openAsPage(selected); break;
+      case "v": activate(selected); break;
       case "/": openFind(); break;
       case "?": toggleHelp(); break;
       case "c": flash("Open a page first (Space), then c comments on it."); break;

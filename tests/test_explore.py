@@ -61,13 +61,12 @@ def test_the_tree_parent_is_always_to_the_left(tmp_path):
     assert by_key["p:r-b"]["parent"] == "p:q-a"
 
 
-def test_page_shell_marks_embedded_pages_and_links_the_graph(tmp_path):
+def test_page_shell_links_the_graph_and_is_never_embedded(tmp_path):
     tree = nodes.load_tree(_doc(tmp_path))
     node = tree.nodes["p:r-a"]
     html = render.page("R1", "<p>x</p>", "../", "p", tree, node)
-    assert "parent.keaExplore" in html and "kea-embed" in html          # inside the graph's zoom: no menu bar
     assert "explore.html#p:r-a" in html and "class='graph-link'" in html  # the menu bar's Graph opens at this page
-    assert ".kea-embed .topbar" in render.CSS
+    assert "kea-embed" not in html and "kea-embed" not in render.CSS     # no page inside the graph (Kea 1.38.5)
 
 
 def test_a_question_that_names_itself_as_parent_still_hangs_from_the_experiment(tmp_path):
@@ -131,21 +130,18 @@ def test_the_design_banner_says_each_page_can_be_signed_alone(tmp_path):
     assert "Review and sign it" in banner and "sign each page on its own" in banner and "press Approve" in banner
 
 
-def test_v_opens_a_page_on_its_own_from_the_graph_and_its_zoom():
+def test_the_graph_opens_the_regular_page_and_the_page_leads_back():
+    """No page inside the graph (Kea 1.38.5): Space, Enter, a click or v open the regular page in the same tab, with
+    the selected page in the graph's address; a page reached from the graph shows "◂ Graph", and Esc goes back."""
     from pathlib import Path
     static = Path(explore.__file__).parent / "static"
     graph, page = (static / "explore.js").read_text(), (static / "kea.js").read_text()
-    assert 'case "v": openAsPage(selected)' in graph and 'event.key === "v"' in graph and "Open as page ↗ · v" in graph
-    assert "parent.location.href = location.href" in page            # inside the zoom: the page itself, on top
-
-
-def test_the_graph_never_opens_inside_its_own_zoom():
-    """Loaded in the zoom's frame (g g, a link to index.html), the graph closes the zoom and the outer graph goes to
-    the page asked for (Kea 1.38.2)."""
-    from pathlib import Path
-    script = (Path(explore.__file__).parent / "static/explore.js").read_text()
-    assert "function insideTheGraph()" in script and "if (insideTheGraph()) return;" in script
-    assert "parent.keaExplore.close();" in script
+    assert "iframe" not in graph and "openZoom" not in graph and "insideTheGraph" not in graph
+    assert "function openPage(key, replace = false)" in graph and 'sessionStorage.setItem("kea-graph-trail", key)' in graph
+    assert 'case "v": activate(selected)' in graph and "openPage(key);" in graph
+    assert "kea-embed" not in page and "parent.keaExplore" not in page
+    assert "kea-back-graph" in page and "function backToGraph()" in page and "history.back()" in page
+    assert ".kea-back-graph{" in render.CSS
 
 
 def test_g_n_jumps_to_a_page_by_number_id_or_title():
@@ -153,4 +149,4 @@ def test_g_n_jumps_to_a_page_by_number_id_or_title():
     script = (Path(explore.__file__).parent / "static/kea.js").read_text()
     assert '["n", "Jump to a page' in script and "async function jumpBox()" in script
     assert 'fetch(new URL("_graph.json", root))' in script          # every page, not only the reading order
-    assert "parent.keaExplore.open(node.key)" in script and "window.keaExplore.select(node.key)" in script
+    assert "window.keaExplore.select(node.key)" in script

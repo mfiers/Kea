@@ -221,11 +221,7 @@
     return ranked(nodes.filter((node) => (!named || node.project === project) && rest.every((word) => text(node).includes(word)))).slice(0, 8);
   }
   function jumpTo(node, root) {
-    const embedded = document.documentElement.classList.contains("kea-embed");
-    try {
-      if (window.keaExplore) { window.keaExplore.select(node.key); return; }
-      if (embedded && parent.keaExplore) { parent.keaExplore.open(node.key); return; }
-    } catch (error) { /* not our graph */ }
+    if (window.keaExplore) { window.keaExplore.select(node.key); return; }
     location.href = new URL(node.href, root).href;
   }
   async function jumpBox() {
@@ -429,7 +425,7 @@
     ["]", "Next tab below the text", () => tabStep(1)],
     ["[", "Previous tab", () => tabStep(-1)],
     ["1–9", "Tab 1 to 9", () => tabStep({ index: 0 })],
-    ["v", "In the graph's zoom: open this page on its own, as a regular page", () => EMBED],
+    ["Esc", "Back to the graph, at this page (when you came from the graph)", () => document.querySelector(".kea-back-graph")],
     ["?", "This list", () => true],
   ];
   const actionRows = () => (window.keaPageActions ? window.keaPageActions() : [])
@@ -510,22 +506,35 @@
       }
     }
   }
-  /* Inside the graph view's zoom (explore.js; render.page marks the page kea-embed): the page's own keys stay (a, c, g,
-     s, ?, tabs); n / p go to the next or previous page to sign in the same panel; m and ← → are the graph's. Esc goes
-     back to the graph unless something smaller is open: a field (it cancels itself), a menu, the dock's menu, the
-     editor, a dialog, the comment window, the selection bar. A changed, unsent text needs a second Esc. Capture phase
-     on window: read before others close things. */
-  const EMBED = document.documentElement.classList.contains("kea-embed");
+  /* Back to the graph (Kea 1.38.5): a page opened from the graph (explore.js sets kea-graph-trail in this tab) shows
+     "◂ Graph", and Esc does the same unless something smaller is open: a field (it cancels itself), a menu, the dock's
+     menu, the editor, a dialog, the comment window, the selection bar. A changed, unsent text needs a second Esc. The
+     graph opens at this page; straight back from the graph it is the browser's Back, so the graph is as it was. */
+  const graphLink = document.querySelector(".topbar a.graph-link");
+  let graphTrail = null;
+  try { graphTrail = sessionStorage.getItem("kea-graph-trail"); } catch (error) { graphTrail = null; }
   let discardArmed = 0;
-  if (EMBED) {
+  function backToGraph() {
+    let fromGraph = false;
+    try { fromGraph = !!document.referrer && new URL(document.referrer).pathname.endsWith("/explore.html") && history.length > 1; } catch (error) { fromGraph = false; }
+    const here = graphLink ? decodeURIComponent(new URL(graphLink.href).hash.slice(1)) : "";
+    if (fromGraph && graphTrail === here) history.back();
+    else if (graphLink) location.href = graphLink.href;
+  }
+  if (graphTrail && graphLink && !location.pathname.endsWith("/explore.html")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "kea-back-graph not-annotatable";
+    button.title = "Esc · back to the graph, at this page";
+    button.textContent = "◂ Graph";
+    button.addEventListener("click", backToGraph);
+    document.body.append(button);
     window.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
       if (document.getElementById("kea-keys") || document.documentElement.classList.contains("fb-panel-open")) return;
       const shown = (item) => !item.hidden && item.getClientRects().length > 0;      // also position:fixed ones
-      const group = [...document.querySelectorAll(".fb-dgroup-items")].find(shown);  // the dock's Change ▸ or More ▸
-      if (group) { event.preventDefault(); event.stopImmediatePropagation(); (group.closest(".fb-dgroup") || group.parentElement).querySelector(".fb-dgroup-head").click(); return; }
-      if ([...document.querySelectorAll(".fb-select-bar, .fb-dock-pop, .fb-editor, dialog[open], .kea-minimap")].some(shown)) return;
+      if ([...document.querySelectorAll(".fb-dgroup-items, .fb-select-bar, .fb-dock-pop, .fb-editor, dialog[open], .kea-minimap, .kea-jump")].some(shown)) return;
       const draft = [...document.querySelectorAll("textarea")].some((field) => shown(field) && field.value.trim() && field.value !== field.defaultValue);
       if (draft && Date.now() - discardArmed > 3000) {
         discardArmed = Date.now();
@@ -534,27 +543,8 @@
         return;
       }
       event.preventDefault(); event.stopImmediatePropagation();
-      try { parent.keaExplore.close(); } catch (error) { /* not in the graph view after all */ }
-    }, true);
-    /* v: this page on its own, as a regular page with the menu bar (the zoom's "Open as page") */
-    window.addEventListener("keydown", (event) => {
-      if (event.key !== "v" || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
-      if (document.getElementById("kea-keys") || document.documentElement.classList.contains("fb-panel-open")) return;
-      if (document.querySelector(".fb-select-bar:not([hidden])")) return;
-      event.preventDefault(); event.stopImmediatePropagation();
-      try { parent.location.href = location.href; } catch (error) { window.open(location.href, "_top"); }
-    }, true);
-    /* n p N P: the next or previous page that waits for a sign-off, opened in the same panel (the graph walks the
-       list), so a review goes page after page without leaving the zoom */
-    window.addEventListener("keydown", (event) => {
-      if (!["n", "p", "N", "P"].includes(event.key) || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
-      if (document.getElementById("kea-keys") || document.documentElement.classList.contains("fb-panel-open")) return;
-      if (document.querySelector(".fb-select-bar:not([hidden])")) return;      // the selection popup's own keys
-      event.preventDefault(); event.stopImmediatePropagation();
-      try { parent.keaExplore.signStep(event.key === "n" || event.key === "N" ? 1 : -1); } catch (error) { /* no graph */ }
-    }, true);
+      backToGraph();
+    }, true);     // capture phase: read before others close things
   }
   document.addEventListener("keydown", (event) => {
     const open = document.getElementById("kea-keys");
@@ -580,7 +570,6 @@
     }
     let hit = null;
     const key = event.key;
-    if (EMBED && ["m", "ArrowLeft", "ArrowRight"].includes(key)) return;   // in the graph's zoom: the graph has the plan and the walking
     if (key === "g") { goMenu(); hit = true; }
     else if (key === "a") { actMenu(); hit = true; }
     else if (key === "s") { siteMenu(); hit = true; }
