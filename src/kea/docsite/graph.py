@@ -409,6 +409,31 @@ def question_signoffs(tree: Tree, question: Node) -> dict[str, list[Node]]:
     return {"plan": ranked(plan), "interpretation": ranked(interpretation)}
 
 
+def signoff_questions(tree: Tree) -> dict[str, list[tuple[Node, str]]]:
+    """For every page on a sign-off page: the questions whose sign-off page lists it, each with the page's level
+    there ('plan', 'interpretation'), questions in their order (computed once per tree; Kea 1.39.1)."""
+    cached = tree.__dict__.get("_signoff_questions")
+    if cached is not None:
+        return cached
+    from kea.docsite import questions
+    found: dict[str, list[tuple[Node, str]]] = {}
+    for project in tree.projects:
+        for question in questions.questions(tree, project):
+            for level, items in question_signoffs(tree, question).items():
+                for item in items:
+                    found.setdefault(item.key, []).append((question, level))
+    tree.__dict__["_signoff_questions"] = found
+    return found
+
+
+def signoff_home(tree: Tree, node: Node) -> tuple[Node, str] | None:
+    """(question, level) of the sign-off page where a page is signed: its own question's, else (a page every
+    question shares) the first question that lists it; None when no sign-off page lists it."""
+    entries = signoff_questions(tree).get(node.key) or []
+    owner = owner_question(tree, node)
+    return next((entry for entry in entries if entry[0] is owner), entries[0] if entries else None)
+
+
 def signoff_state(node: Node) -> str:
     """Where a page stands on a sign-off page: 'held' (signed, waits for a page above it), 'waiting' (Approve),
     'signed' (a signature that holds), 'open' (not signed, nothing asked yet: a tested hypothesis under pace:

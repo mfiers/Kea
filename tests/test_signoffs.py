@@ -137,3 +137,51 @@ def test_a_level_signed_by_voice_reads_the_sign_off_page(tmp_path):
     assert signing.parse_signs(thread.text) == [("x:p-a", "v1p")]
     text, _ = call(client, token, "get_page", project="demo", page="P1")
     assert "approved with the interpretation of Q1 (batch)" in text
+
+
+def test_every_page_that_waits_leads_to_its_questions_sign_off_page(tmp_path):
+    """Kea 1.39.1: a page that waits names the sign-off page of its question atop it and links there (its row); the
+    comment dock's main button and the dock's 'To sign' go there too (sign_order carries the sign-off page)."""
+    doc = _guided(tmp_path)
+    _sign(doc, "experiment/home.md", "premise/p-a.md", "question/q-a.md")
+    tree = nodes.load_tree(doc)
+    renderer = SiteRenderer(tree, tmp_path / "site")
+    hypothesis, question = tree.nodes["p:h-a"], tree.nodes["p:q-a"]
+    assert graph.signoff_home(tree, hypothesis) == (question, "plan")
+    assert graph.signoff_home(tree, tree.nodes["p:c-a"]) == (question, "interpretation")
+    route = renderer.signoff_route(hypothesis, "../")
+    assert "Waits for your sign-off, as part of the plan of Q1" in route
+    assert "href='../p/signoffs/q-a.html#so-p-h-a'" in route and "Sign on Q1's sign-off page" in route
+    assert renderer.signoff_route(question, "../") == ""                  # the question has its own banner
+    assert renderer.signoff_route(tree.nodes["p:p-a"], "../") == ""       # signed: nothing to do
+    data = renderer.signoff_data(hypothesis, "../")
+    assert "data-signoff='p/signoffs/q-a.html'" in data and "data-signoff-q='Q1'" in data
+    assert "data-signoff-anchor='so-p-h-a'" in data
+    renderer.signoff_page(question)
+    assert "id='so-p-h-a'" in (tmp_path / "site/p/signoffs/q-a.html").read_text()
+    script = (Path(__file__).parent.parent / "src/kea/feedback/static/feedback.js").read_text()
+    assert "fb-d-soroute" in script and "Back to ${soQ}'s sign-off page" in script
+
+
+def test_a_progress_cell_names_what_needs_the_sign_off_not_the_held_pages(tmp_path):
+    """A held page needs no click: Progress's 'waiting for you' cell names the page at the top of the hold, carries
+    its key (data-keys, turned ✓ live by cycle.js once approved) and links to the question's sign-off page."""
+    import test_propagation
+    doc = test_propagation._guided(tmp_path)                 # every page signed, bound to what it is built on
+    path = doc / "p/question/q-a.md"
+    path.write_text(path.read_text().replace("title: Does it?", "title: Does it go down?"))
+    ledger = graph.read_ledger(doc)
+    from kea.docsite import propagation
+    propagation.record_change(ledger, nodes.load_tree(doc).nodes["p:q-a"], "the direction asked was reversed")
+    graph.write_ledger(doc, ledger)
+    test_propagation._sign(doc, "q-a")                       # signed again: H1 waits; S1 waits after it; R1, C1 held
+    tree = nodes.load_tree(doc)
+    assert tree.nodes["p:r-a"].held_by == ["p:s-a"] and [key for key, _ in propagation.roots(tree, tree.nodes["p:r-a"])] == ["p:h-a"]
+    renderer = SiteRenderer(tree, tmp_path / "site")
+    renderer.progress_page()
+    html = (tmp_path / "site/progress.html").read_text()
+    results = html[html.index("<td class='rs-cell rs-you rs-live' data-keys='p:h-a' title='review the results"):]
+    assert "held pages wait for the sign-off of H1" in results[:300]          # R1 is held: H1 is what waits
+    assert "<a class='rs rs-you' href='p/signoffs/q-a.html'" in results[:400]
+    cycle = (Path(__file__).parent.parent / "src/kea/feedback/static/cycle.js").read_text()
+    assert ".rs-live[data-keys]" in cycle

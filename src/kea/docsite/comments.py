@@ -131,25 +131,84 @@ def blob(commit: str, path: str) -> str | None:
     return _BLOBS[spec]
 
 
-def _words(old: str, new: str) -> str:
-    """One changed line as a word diff: <del> for words taken out, <ins> for words put in."""
+def _tokens(text: str) -> list[str]:
+    """A line as words and the spaces between them."""
+    return re.findall(r"\s+|[^\s]+", text)
+
+
+def _similarity(old: str, new: str) -> float:
+    """How alike two lines are, word by word (0: nothing shared, 1: the same)."""
     import difflib
-    split = lambda text: re.findall(r"\s+|[^\s]+", text)        # noqa: E731
-    before, after = split(old), split(new)
-    out = []
+    return difflib.SequenceMatcher(None, _tokens(old), _tokens(new), autojunk=False).ratio()
+
+
+def _words(old: str, new: str) -> str:
+    """One changed line as a word diff: <del> for words taken out, <ins> for words put in. A short stretch of equal
+    words between two changes (a space, 'a', 'the') joins them, so a reworded phrase reads as one phrase out and one
+    phrase in, not as words interleaved."""
+    import difflib
+    before, after = _tokens(old), _tokens(new)
+    pieces: list[list] = []                        # [equal?, old text, new text]
     for kind, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
-        if kind == "equal":
-            out.append(esc("".join(before[i1:i2])))
-        if kind in ("delete", "replace"):
-            out.append(f"<del>{esc(''.join(before[i1:i2]))}</del>")
-        if kind in ("insert", "replace"):
-            out.append(f"<ins>{esc(''.join(after[j1:j2]))}</ins>")
+        pieces.append([kind == "equal", "".join(before[i1:i2]), "".join(after[j1:j2])])
+    merged = True
+    while merged:
+        merged = False
+        for index in range(1, len(pieces) - 1):
+            equal, text, _ = pieces[index]
+            if equal and not pieces[index - 1][0] and not pieces[index + 1][0] and len(text.strip()) <= 3:
+                left, right = pieces[index - 1], pieces[index + 1]
+                pieces[index - 1:index + 2] = [[False, left[1] + text + right[1], left[2] + text + right[2]]]
+                merged = True
+                break
+    out = []
+    for equal, old_text, new_text in pieces:
+        if equal:
+            out.append(esc(old_text))
+            continue
+        if old_text:
+            out.append(f"<del>{esc(old_text)}</del>")
+        if new_text:
+            out.append(f"<ins>{esc(new_text)}</ins>")
     return "".join(out)
+
+
+def _unnumbered(line: str) -> str:
+    """A line without its list number ('3. ' or '3) '), to tell a renumbered item from a changed one."""
+    return re.sub(r"^(\s*)\d+[.)](\s)", r"\1#\2", line)
+
+
+def _pair_lines(old_lines: list[str], new_lines: list[str]) -> list[tuple[int | None, int | None]]:
+    """Old and new lines of one changed stretch, in order: a line paired with the new line it most resembles (half its
+    words or more in common), else alone (taken out, or put in). An inserted list item thus shows as one new line and
+    leaves the items after it paired with themselves, instead of every line paired with the one at its position."""
+    rows, cols = len(old_lines), len(new_lines)
+    alike = [[_similarity(old_lines[i], new_lines[j]) for j in range(cols)] for i in range(rows)]
+    best = [[0.0] * (cols + 1) for _ in range(rows + 1)]
+    for i in range(rows - 1, -1, -1):
+        for j in range(cols - 1, -1, -1):
+            pair = best[i + 1][j + 1] + alike[i][j] if alike[i][j] >= 0.5 else -1.0
+            best[i][j] = max(pair, best[i + 1][j], best[i][j + 1])
+    order: list[tuple[int | None, int | None]] = []
+    i = j = 0
+    while i < rows and j < cols:
+        if alike[i][j] >= 0.5 and best[i][j] == best[i + 1][j + 1] + alike[i][j]:
+            order.append((i, j))
+            i, j = i + 1, j + 1
+        elif best[i][j] == best[i + 1][j]:
+            order.append((i, None))
+            i += 1
+        else:
+            order.append((None, j))
+            j += 1
+    order += [(index, None) for index in range(i, rows)] + [(None, index) for index in range(j, cols)]
+    return order
 
 
 def text_diff_html(old: str, new: str) -> str:
     """What changed between two versions of a page, for a reader: only the changed lines (a paragraph is one line in
-    doc/), each as a word diff; '…' between changes that are apart. Empty when nothing changed."""
+    doc/), each line paired with the old line it most resembles and shown as a word diff, lines with no match as
+    taken out or put in whole, list items that were only renumbered left out; '…' between changes that are apart. Empty when nothing changed."""
     import difflib
     before, after = old.splitlines(), new.splitlines()
     rows, last = [], None
@@ -159,12 +218,15 @@ def text_diff_html(old: str, new: str) -> str:
         if last is not None and i1 > last:
             rows.append("<div class='pd-gap'>…</div>")
         old_lines, new_lines = before[i1:i2], after[j1:j2]
-        paired = min(len(old_lines), len(new_lines)) if kind == "replace" else 0
-        for index in range(paired):
-            if old_lines[index].strip() or new_lines[index].strip():
-                rows.append(f"<div class='pd-line pd-changed'>{_words(old_lines[index], new_lines[index])}</div>")
-        rows += [f"<div class='pd-line pd-removed'><del>{esc(line)}</del></div>" for line in old_lines[paired:] if line.strip()]
-        rows += [f"<div class='pd-line pd-added'><ins>{esc(line)}</ins></div>" for line in new_lines[paired:] if line.strip()]
+        for old_index, new_index in _pair_lines(old_lines, new_lines):
+            if old_index is not None and new_index is not None:
+                if _unnumbered(old_lines[old_index]) == _unnumbered(new_lines[new_index]):
+                    continue                       # only renumbered: an item put in or taken out above it
+                rows.append(f"<div class='pd-line pd-changed'>{_words(old_lines[old_index], new_lines[new_index])}</div>")
+            elif old_index is not None and old_lines[old_index].strip():
+                rows.append(f"<div class='pd-line pd-removed'><del>{esc(old_lines[old_index])}</del></div>")
+            elif new_index is not None and new_lines[new_index].strip():
+                rows.append(f"<div class='pd-line pd-added'><ins>{esc(new_lines[new_index])}</ins></div>")
         last = i2
     return "".join(rows)
 
@@ -183,7 +245,7 @@ def round_diff_html(relative: str, oldest: str, newest: str, older_name: str | N
     if not shown:
         return "<p class='help'>No change to the text (the file was only moved or touched).</p>"
     return ("<div class='page-diff'>" + shown + "</div>"
-            "<p class='help'>Struck through: taken out; underlined: put in. Only changed lines are shown, the front "
+            "<p class='help'>Struck through: taken out; underlined: put in (<i>Hide removed text</i> reads the new text alone). Only changed lines are shown, the front "
             "matter (title, summary, links) as <code>key: value</code>.</p>")
 
 

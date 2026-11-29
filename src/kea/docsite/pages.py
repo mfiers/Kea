@@ -160,13 +160,18 @@ def tab_strip(colour: str, tabs: list[tuple[str, str, str, str]], pid: str = "")
 
 ROUND_STEPS = (
     "<ol class='round-steps not-annotatable' id='round-steps'>"
-    "<li data-step='review' title='Step 1. Read the pages, comment, and sign off on the pages that wait (✓ Approve & next). Nothing you click starts Claude.' data-help='Step 1. Read the pages, comment, and sign off on the pages that wait (✓ Approve & next). Nothing you click starts Claude.'><b>1 · Review</b><span>You read, comment and sign off. Claude does nothing.</span></li>"
+    "<li data-step='review' title='Step 1. Read the pages, comment, and sign off on the pages that wait, per question on its sign-off page. Nothing you click starts Claude.' data-help='Step 1. Read the pages, comment, and sign off on the pages that wait, per question on its sign-off page. Nothing you click starts Claude.'><b>1 · Review</b><span>You read, comment and sign off. Claude does nothing.</span></li>"
     "<li data-step='harvest' title='Step 2. A PI presses Harvest in the menu bar. Claude records the sign-offs on the pages and writes the plan from every comment; it changes nothing else. Comments made after the harvest are not in that plan.' data-help='Step 2. A PI presses Harvest in the menu bar. Claude records the sign-offs on the pages and writes the plan from every comment; it changes nothing else. Comments made after the harvest are not in that plan.'><b>2 · Harvest</b><span>A PI presses Harvest. Claude records the sign-offs and writes "
     "the plan: every comment, and the next step of each signed stage. Nothing else changes.</span></li>"
     "<li data-step='implement' title='Step 3. A PI reads the plan and presses Implement. Claude does what the plan lists and nothing more; comments pause meanwhile.' data-help='Step 3. A PI reads the plan and presses Implement. Claude does what the plan lists and nothing more; comments pause meanwhile.'><b>3 · Implement</b><span>A PI reads the plan and presses Implement. Claude does "
     "what the plan lists, and nothing more. Comments pause.</span></li>"
     "<li data-step='release' title='Step 4. Claude releases a new version; the pages reload and the next round of review starts.' data-help='Step 4. Claude releases a new version; the pages reload and the next round of review starts.'><b>4 · Release</b><span>A new version. The pages reload, and the next round of review "
     "starts.</span></li></ol>")
+
+
+def signoff_anchor(node: Node) -> str:
+    """The id of a page's row on a sign-off page (so-<experiment>-<id>), so a link opens that row."""
+    return "so-" + node.key.replace(":", "-")
 
 
 class SiteRenderer:
@@ -700,6 +705,38 @@ class SiteRenderer:
                 + (f"<dl class='ds-fields'>{''.join(fields)}</dl>" if fields else "")
                 + (f"<div class='ds-body'>{render_markdown(item.body, context)}</div>" if item.body.strip() else ""))
 
+    def signoff_data(self, node: Node, prefix: str) -> str:
+        """data-signoff (the sign-off page of the page's question, from the site root) and data-signoff-q (its
+        number; data-signoff-href: the same from this page), for the comment dock: it sends the reader there to sign (feedback.js; Kea 1.39.1)."""
+        home = graph.signoff_home(self.tree, node) if mode.MODE != "public" else None
+        if not home:
+            return ""
+        question = home[0]
+        return (f" data-signoff='{esc(self.signoff_href(question, ''))}' data-signoff-href='{esc(self.signoff_href(question, prefix))}' "
+                f"data-signoff-q='{esc(question.number or question.label)}' data-signoff-anchor='{esc(signoff_anchor(node))}'")
+
+    def signoff_route(self, node: Node, prefix: str) -> str:
+        """Atop a page that waits for a sign-off (a question's own page has its banner instead): where it is signed,
+        the sign-off page of its question, named large, with the way there; '' otherwise (Kea 1.39.1)."""
+        home = graph.signoff_home(self.tree, node) if mode.MODE != "public" and node.type != "question" else None
+        if not home or graph.signoff_state(node) != "waiting":
+            return ""
+        question, level = home
+        number = question.number or question.label
+        href = self.signoff_href(question, prefix)
+        others = [other for other, _ in graph.signoff_questions(self.tree).get(node.key, []) if other is not question]
+        also = (" It is shared by every question; it is also on the sign-off pages of "
+                + ", ".join(f"<a href='{esc(self.signoff_href(other, prefix))}#{esc(signoff_anchor(node))}'>"
+                            f"{esc(other.number or other.label)}</a>" for other in others) + ".") if others else ""
+        level_words = "the plan" if level == "plan" else "the interpretation"
+        return (f"<div class='so-route so-route-{level} not-annotatable' data-key='{esc(node.key)}'>"
+                f"<div class='so-route-text'><b class='so-route-head'>● Waits for your sign-off, as part of "
+                f"{level_words} of {esc(number)}</b><span class='so-route-q'>{esc(number)}: {esc(question.title)}</span>"
+                f"<small class='so-route-help'>Sign it on {esc(number)}'s sign-off page, with the rest of "
+                f"{level_words}: page by page, or all of it in one go.{also}</small></div>"
+                f"<a class='so-route-go' href='{esc(href)}#{esc(signoff_anchor(node))}'>Sign on {esc(number)}'s "
+                f"sign-off page →</a></div>")
+
     def signoff_href(self, question: Node, prefix: str) -> str:
         return f"{prefix}{question.project}/signoffs/{question.id}.html"
 
@@ -747,7 +784,7 @@ class SiteRenderer:
         context = self.context(question.project, prefix, question.key)
         home = self.tree.projects.get(question.project)
         STATE = {"signed": ("✓", "signed"), "waiting": ("●", "waits for your sign-off"),
-                 "held": ("!", "held: a page above it needs a new look"), "open": ("·", "not signed, nothing asked")}
+                 "held": ("!", "held: a page above it needs your sign-off again"), "open": ("·", "not signed, nothing asked")}
 
         def changed(item: Node) -> str:
             """What changed since the page was signed: its own wording, or a page it is built on (or why it is held)."""
@@ -780,7 +817,7 @@ class SiteRenderer:
             mark, words = STATE[state]
             shared = graph.owner_question(self.tree, item) is None
             detail = signed_by(item) if state == "signed" else ""
-            return (f"<details class='so-item so-{state}' data-key='{esc(item.key)}' data-level='{level}' "
+            return (f"<details class='so-item so-{state}' id='{esc(signoff_anchor(item))}' data-key='{esc(item.key)}' data-level='{level}' "
                     f"data-state='{state}' data-version='{esc(self.page_version(item))}' "
                     f"data-sign='{esc(item.key)}@{esc(str(identity.version_of(item)))}' data-title='{esc(item.title)}'"
                     f" style='--kc:{TYPE_COLOURS.get(item.type, '#556')}'{' open' if state == 'waiting' else ''}>"
@@ -902,11 +939,13 @@ class SiteRenderer:
                               f"changed since: the sign-off does not count until it is given again. {esc(detail)}'>"
                               f"signed by {esc(names)} · {above_text} changed since</span>")
                 else:
+                    held_roots = propagation.roots(self.tree, node)
                     above_text = esc(", ".join(
                         (f"{self.tree.nodes[key].project} " if self.tree.nodes[key].project != node.project else "")
-                        + self.tree.nodes[key].label for key, _ in propagation.roots(self.tree, node)) or "a page above")
-                    pills += (f" <span class='pill s-recheck' title='Still signed by {esc(names)}, but held: "
-                              f"{above_text} needs a new look first; then this sign-off counts again. {esc(detail)}'>"
+                        + self.tree.nodes[key].label for key, _ in held_roots) or "a page above")
+                    pills += (f" <span class='pill s-recheck s-held' data-roots='{esc(' '.join(key for key, _ in held_roots))}' "
+                              f"data-names='{esc(names)}' title='Still signed by {esc(names)}, but held: "
+                              f"{above_text} needs a sign-off again first; then this sign-off counts again. {esc(detail)}'>"
                               f"signed by {esc(names)} · held by {above_text}</span>")
             elif holding:
                 names = ", ".join(dict.fromkeys(str(item.get("by") or "?") for item in holding))
@@ -925,8 +964,8 @@ class SiteRenderer:
         parts = [crumbs(self.trail(node, prefix), prefix), whereami.strip_html(self.tree, node, prefix),
                  # an experiment without questions: "Start here", the brief, above everything else (start_box)
                  self.start_box(node) if node.type == "experiment" and node.id == "home" else "",
-                 self.design_banner(node),
-                 f"<div class='node-content' data-type='{esc(node.type)}'"
+                 self.design_banner(node), self.signoff_route(node, prefix),
+                 f"<div class='node-content' data-type='{esc(node.type)}'{self.signoff_data(node, prefix)}"
                  f"{' data-waiting=1' if node.waiting else ''} data-drop='{esc(self.drop_labels(node))}'"
                  f" data-go='{esc(graph.go_action(self.tree, node))}' data-version='{esc(self.page_version(node))}'"
                  f" style='--kc:{TYPE_COLOURS.get(node.type, '#556')}'"
@@ -1533,7 +1572,7 @@ class SiteRenderer:
                          + (f"<p class='held-below' data-count='{len(held)}' data-above='"
                             + esc(" ".join(sorted({key for node in held for key in node.held_by})))
                             + f"'><b>{len(held)} signed page(s) are held</b>: still signed, but a page above them "
-                            "needs a new look (it is in the list below). They "
+                            "needs your sign-off again (it is in the list below). They "
                             "need no click: each counts as signed again once the pages above it are signed again "
                             "(unless one of those changed; then it shows up in this list).</p>" if held else "")
                          + "</div>")
@@ -1582,8 +1621,8 @@ class SiteRenderer:
             title = f"Route · {home.title}" if len(tree.projects) > 1 else "Route of each question"
             parts.append(f"<h2>{esc(title)}</h2>")
             if home.waiting:
-                parts.append(f"<p class='route-note'><span class='rs rs-you'>● waiting for you</span> the experiment "
-                             f"itself: {link(home)}</p>")
+                parts.append(f"<p class='route-note rs-live' data-keys='{esc(home.key)}'><span class='rs rs-you'>● waiting "
+                             f"for you</span> the experiment itself: {link(home)}</p>")
             if not found:
                 parts.append("<p class='help'>No questions yet.</p>")
                 continue
@@ -1597,11 +1636,29 @@ class SiteRenderer:
                     if free and index == 0:
                         continue
                     icon, word = self.STAGE_TEXT[stage["state"]]
-                    shown = [node for node in stage["pages"] if node.tag and node is not question]
+                    stage_pages, note, live = stage["pages"], stage["note"] or word, ""
+                    if stage["state"] == "you":
+                        # a held page needs no click: what waits for you is the page at the top of its hold; the
+                        # cell names those pages, leads to the question's sign-off page, and turns ✓ live once
+                        # they are all approved on the site (cycle.js: data-keys)
+                        needs: dict[str, Node] = {}
+                        for item in stage_pages:
+                            for key, _ in (propagation.roots(tree, item) if item.held_by else [(item.key, None)]):
+                                needs.setdefault(key, tree.nodes[key])
+                        if any(item.held_by for item in stage_pages):
+                            note += "; held pages wait for the sign-off of " + ", ".join(
+                                item.label for item in needs.values()) + " (they need no click themselves)"
+                        stage_pages = list(needs.values())
+                        live = f" rs-live' data-keys='{esc(' '.join(needs))}"
+                    shown = [node for node in stage_pages if node.tag and node is not question]
                     pages = " ".join(node_link(node, prefix) for node in shown[:6])
                     more = f" +{len(shown) - 6}" if len(shown) > 6 else ""
-                    cells.append(f"<td class='rs-cell rs-{stage['state']}' title='{esc(stage['note'] or word)}'>"
-                                 f"<span class='rs rs-{stage['state']}'>{icon}{(' ' + esc(word)) if word else ''}</span>"
+                    label = f"{icon}{(' ' + esc(word)) if word else ''}"
+                    mark = (f"<a class='rs rs-you' href='{esc(self.signoff_href(question, prefix))}' title='Sign on the "
+                            f"sign-off page of {esc(question.number or question.label)}'>{label} →</a>"
+                            if stage["state"] == "you" and mode.MODE != "public"
+                            else f"<span class='rs rs-{stage['state']}'>{label}</span>")
+                    cells.append(f"<td class='rs-cell rs-{stage['state']}{live}' title='{esc(note)}'>{mark}"
                                  + (f"<div class='rs-pages'>{pages}{more}</div>" if pages and stage['state'] != 'done' else "")
                                  + "</td>")
                 rows.append(f"<tr><td class='rq'>{link(question)}</td>{''.join(cells)}</tr>")

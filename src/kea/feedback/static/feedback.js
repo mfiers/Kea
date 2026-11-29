@@ -696,7 +696,10 @@
         el("button", { class: "fb-dpill fb-sn-prev", title: "The page before this one in the sign-off order" }, "‹"),
         el("span", { class: "fb-sn-where" }),
         el("button", { class: "fb-dpill fb-sn-next", title: "The next page to sign" }, "›"));
-      items.append(el("span", { class: "fb-dock-gap" }), signNav, toSignPill(), confirm, change, more);
+      // Sign on Q3's page →: where a page of a question is signed (its sign-off page; Kea 1.39.1)
+      const route = pill("fb-d-soroute", "", "", () => {});
+      route.hidden = true;
+      items.append(el("span", { class: "fb-dock-gap" }), signNav, toSignPill(), route, confirm, change, more);
     } else {
       // the project's front page: propose an experiment (renderDock hides the button where nothing can be proposed)
       const propose = pill("fb-d-propose", "Propose ▸", "Propose a new experiment for this project", () => toggleDockPop(propose, "propose"));
@@ -740,10 +743,22 @@
     // every verdict waits for the harvest: Claude records sign-offs then and plans the rest; nothing runs before Implement
     const when = "at the next Harvest";
     const word = waitingPage ? "Approve" : "Keep as is";
-    const following = waitingPage ? nextToSign() : null;    // the next page to sign, top down
+    // a page on a question's sign-off page is signed there: the dock's main button goes there, Approve here signs
+    // this page only and then goes there too (no walking on to pages of other questions; Kea 1.39.1)
+    const soHref = contentData().signoff || "", soQ = contentData().signoffQ || "";
+    const toSignoff = () => { location.href = BASE + soHref + (contentData().signoffAnchor ? "#" + contentData().signoffAnchor : ""); };
+    const route = dockEl.querySelector(".fb-d-soroute");
+    if (route) {
+      route.hidden = !soHref || readOnly || !waitingPage;
+      route.className = "fb-dpill fb-d-soroute" + (asked || signedWith ? "" : " fb-main");
+      route.textContent = `Sign on ${soQ}'s page →`;
+      route.title = `Open the sign-off page of ${soQ}: this page and the rest of ${soQ}, each with its Approve, and one button per level that signs them in one go`;
+      route.onclick = toSignoff;
+    }
+    const following = waitingPage && !soHref ? nextToSign() : null;    // the next page to sign, top down
     const then = " Nothing else starts: the next step goes into the plan at the Harvest and runs only when a PI presses Implement.";
     confirm.className = "fb-dpill fb-d-confirm" + (done && !unasked ? " fb-active" : asked || signedWith ? " fb-pending"
-      : unasked ? " fb-pending-off" : waitingPage ? " fb-main" : "");
+      : unasked ? " fb-pending-off" : waitingPage && !soHref ? " fb-main" : "");
     if (asked || signedWith) {
       confirm.textContent = waitingPage ? "✓ Signed · waits for Harvest" : "✓ Keep as is · waits for Harvest";
       confirm.title = signedWith ? "Signed on another page. Claude writes it onto this page at the next Harvest."
@@ -758,7 +773,8 @@
       confirm.textContent = following ? "✓ Approve & next →" : "✓ Approve";
       confirm.title = (following ? "a n · " : "a a · ") + `Sign off on this page${pageVersion() ? " (version " + pageVersion() + ")" : ""}`
         + (following ? `, then open ${following.label ? following.label + " " : ""}${following.title}` : "")
-        + `. Written onto the page ${when}; nothing starts.` + (following ? " a a: this page only." : "");
+        + `. Written onto the page ${when}; nothing starts.` + (following ? " a a: this page only." : "")
+        + (soHref ? ` Then back to ${soQ}'s sign-off page.` : "");
     } else {
       confirm.textContent = "✓ " + word;
       confirm.title = "This page is settled. Say it is right as it is: Claude records your confirmation on the page at the next Harvest and changes nothing. Nothing else starts.";
@@ -773,7 +789,10 @@
       if (done) { if (confirm_("Withdraw the confirmation of this page? Claude removes it at the next Harvest.")) await tagThread(null, ["unconfirm"]); return; }
       if (dropped) await withdraw(dropped, "drop replaced by " + word.toLowerCase());
       const made = await tagThread(null, [waitingPage ? "approve" : "confirm"]);
-      if (made && waitingPage) {
+      if (made && waitingPage && soHref) {
+        toast(`Signed. Back to ${soQ}'s sign-off page.`);
+        setTimeout(toSignoff, 700);
+      } else if (made && waitingPage) {
         const left = nextToSign();
         if (!left) toast("Signed. Every page that waited is signed now: next, a PI presses Harvest.");
         setTimeout(() => goTo(left), left ? 400 : 1600);         // top down: the next page to sign, or Progress
@@ -819,16 +838,20 @@
       const signed = signedOnSite(), open = order.filter(item => item.href && !signed.has(item.key));
       toSign.hidden = !!waitingPage || !open.length || readOnly;
       if (!toSign.hidden) {
-        toSign.textContent = `Needs attention (${open.length}) →`;
-        toSign.title = `${open.length} page${open.length === 1 ? " needs" : "s need"} your attention: a sign-off, or a new look because a page `
+        const first = open[0];
+        toSign.textContent = first.signoff ? `To sign (${open.length}) → ${first.question}` : `Needs attention (${open.length}) →`;
+        toSign.title = `${open.length} page${open.length === 1 ? " needs" : "s need"} your sign-off: a first one, or again because a page `
           + `${open.length === 1 ? "it is" : "they are"} built on changed. Top down through the tree. `
-          + `Open the first: ${open[0].label ? open[0].label + " " : ""}${open[0].title}`;
-        toSign.onclick = () => goTo(open[0]);
+          + (first.signoff ? `Opens the sign-off page of ${first.question}, where the first of them is signed: `
+            : "Open the first: ") + `${first.label ? first.label + " " : ""}${first.title}`;
+        toSign.onclick = () => {
+          location.href = BASE + (first.signoff ? first.signoff + "#so-" + first.key.replace(":", "-") : first.href || "progress.html");
+        };
       }
     }
     const nav = dockEl && dockEl.querySelector(".fb-signnav");
     if (!nav) return;
-    nav.hidden = !waitingPage || here < 0 || order.length < 2;
+    nav.hidden = !waitingPage || here < 0 || order.length < 2 || !!contentData().signoff;
     if (nav.hidden) return;
     const signed = signedOnSite();
     const left = order.filter(item => !signed.has(item.key)).length;

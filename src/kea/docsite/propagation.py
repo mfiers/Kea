@@ -157,16 +157,24 @@ def bind(tree) -> None:
     def own(node) -> bool:
         return signing.own_approved(node)
 
+    looped: list[bool] = [False]          # set when an answer rested on a loop closing (key in trail)
+
     def counts(key: str, trail: frozenset = frozenset()) -> bool:
         """The page's sign-off counts: its own holds, nothing it was built on changed, and every signed page it is
-        built on counts too (a loop of pages counts as holding where it closes)."""
+        built on counts too (a loop of pages counts as holding where it closes). An answer that rested on a loop
+        closing depends on where the walk started, so it is not kept: kept, it made a question built on a decision
+        that sits under it hold itself (Q held by D, D held by Q; neither offered for signing; 1.39.1)."""
+        if key in trail:                      # first: the page the walk started from never holds itself
+            looped[0] = True
+            return True
         if key in memo:
             return memo[key]
-        if key in trail:
-            return True
         node = tree.nodes[key]
+        outer, looped[0] = looped[0], False
         result = own(node) and not node.upstream_changed and not held(key, trail | {key})
-        memo[key] = result
+        if not looped[0]:
+            memo[key] = result
+        looped[0] = outer or looped[0]
         return result
 
     def held(key: str, trail: frozenset) -> list[str]:
@@ -195,7 +203,7 @@ def bind(tree) -> None:
 
 
 def roots(tree, node) -> list[tuple[str, list[str]]]:
-    """For a held page: the topmost pages above it that need a new look (built on a page that changed, or their own
+    """For a held page: the topmost pages above it that need a sign-off again (built on a page that changed, or their own
     wording changed since signed) and wait on nothing themselves, each with the path from this page up to it."""
     found: dict[str, list[str]] = {}
     queue, seen = [[node.key]], {node.key}
@@ -214,8 +222,14 @@ def roots(tree, node) -> list[tuple[str, list[str]]]:
     return list(found.items())
 
 
+def root_ask(tree, key: str) -> str:
+    """What a root page asks of the reader: a sign-off again (it was signed before) or a first sign-off."""
+    from kea.docsite import signing
+    return "needs your sign-off again" if signing.ever_signed(tree.nodes[key]) else "needs your sign-off"
+
+
 def root_reason(tree, key: str) -> str:
-    """Why a root page needs a new look, in a few words."""
+    """Why a root page needs a sign-off (again), in a few words."""
     from kea.docsite import signing
     node = tree.nodes[key]
     if node.upstream_changed:
@@ -419,7 +433,7 @@ def impact_main(argv: list[str]) -> int:
 def notice_html(tree, node, prefix: str) -> str:
     """The box on a page whose sign-off no longer counts because of a page above it: which page changed, the
     recorded reason, and a word diff of that change since this page was signed; or which page waits first."""
-    from kea.docsite import comments, signing
+    from kea.docsite import comments, graph, mode, signing
     from kea.docsite.render import esc, node_link
     if node.upstream_changed and not node.held_by:
         parts = []
@@ -450,14 +464,26 @@ def notice_html(tree, node, prefix: str) -> str:
         here = node.project
         for key, path in found:
             route = " ← ".join(node_link(tree.nodes[step], prefix, from_project=here) for step in path)
-            items.append(f"<li>{node_link(tree.nodes[key], prefix, from_project=here)} needs a new look: "
-                         f"{esc(root_reason(tree, key))}. <span class='help'>Path: {route}</span></li>")
+            home = graph.signoff_home(tree, tree.nodes[key]) if mode.MODE != "public" else None
+            go = (f" <a class='held-go' href='{esc(prefix)}{esc(home[0].project)}/signoffs/{esc(home[0].id)}.html#so-"
+                  f"{esc(key.replace(':', '-'))}'>Sign it on {esc(home[0].number or home[0].label)}'s sign-off page →</a>"
+                  if home else "")
+            items.append(f"<li data-key='{esc(key)}'>{node_link(tree.nodes[key], prefix, from_project=here)} "
+                         f"{root_ask(tree, key)}: {esc(root_reason(tree, key))}.{go} "
+                         f"<span class='help'>Path: {route}</span></li>")
         names = ", ".join(node_link(tree.nodes[key], prefix, from_project=here) for key, _ in found) or "a page above it"
-        return ("<div class='upstream-notice held not-annotatable'><b>Held: still signed, but waits for "
-                f"{names}.</b> "
-                + ("A page it is built on also changed: once the pages above are signed, this page asks for its own "
-                   "sign-off, with the change shown. " if node.upstream_changed else
-                   "Nothing this page is built on changed its wording, so it needs no click of its own. Its sign-off "
-                   f"counts again once {'that page is' if len(found) == 1 else 'those pages are'} signed again.")
-                + (f"<ul>{''.join(items)}</ul>" if items else "") + "</div>")
+        own = bool(node.upstream_changed)
+        after = ("this page asks for its own sign-off, with the change shown" if own
+                 else "this page counts as signed again by itself, with no click of its own")
+        # the live layer (kea.js liveSignOffs) rewrites the heading and the text once the pages above are approved
+        # on the site: they then wait only for the Harvest, which writes their sign-off and ends the hold
+        return (f"<div class='upstream-notice held not-annotatable' data-roots='{esc(' '.join(key for key, _ in found))}' "
+                f"data-after='{esc(after)}'><b class='held-head'>Held: still signed, but waits for {names}.</b> "
+                f"<span class='held-text'>"
+                + ("A page it is built on also changed: once the pages above are signed again, " + after + ". "
+                   if own else
+                   "Nothing this page is built on changed its wording, so it needs no click of its own. Once "
+                   f"{'that page is' if len(found) == 1 else 'those pages are'} signed again (approved on the site, "
+                   "then written at the Harvest), " + after + ".")
+                + "</span>" + (f"<ul>{''.join(items)}</ul>" if items else "") + "</div>")
     return ""

@@ -889,6 +889,44 @@
         + "Claude writes the signatures onto the pages at the next Harvest." : banner.dataset.ask;
       if (note) note.hidden = !!done;
     }
+    // a page that waits, atop it: where it is signed (its question's sign-off page); approved, it says so
+    for (const route of document.querySelectorAll(".so-route[data-key]")) {
+      const head = route.querySelector(".so-route-head"), signed = signing.has(route.dataset.key);
+      if (!head) continue;
+      if (!route.dataset.head) route.dataset.head = head.textContent;
+      route.classList.toggle("so-route-done", signed);
+      head.textContent = signed ? "✓ Approved on the site · Claude writes the sign-off at the next Harvest" : route.dataset.head;
+    }
+    // a held page: once the pages above it are approved on the site, it is held only until the Harvest writes those
+    // sign-offs (the box and the pill say so; the hold itself ends at the next build after the Harvest)
+    for (const box of document.querySelectorAll(".upstream-notice.held[data-roots]")) {
+      const roots = box.dataset.roots.split(" ").filter(Boolean), head = box.querySelector(".held-head");
+      const text = box.querySelector(".held-text");
+      if (!roots.length || !head || !text) continue;
+      if (!box.dataset.head) { box.dataset.head = head.innerHTML; box.dataset.text = text.innerHTML; }
+      for (const item of box.querySelectorAll("li[data-key]")) {
+        let note = item.querySelector(".held-approved");
+        if (signing.has(item.dataset.key) && !note) {
+          note = document.createElement("b");
+          note.className = "held-approved";
+          note.textContent = " ✓ Approved on the site · waits for the Harvest. ";
+          item.insertBefore(note, item.querySelector(".help"));
+        } else if (!signing.has(item.dataset.key) && note) note.remove();
+      }
+      const done = roots.every((key) => signing.has(key));
+      box.classList.toggle("held-harvest", done);
+      head.innerHTML = done ? "Held until the Harvest: still signed, nothing to do here." : box.dataset.head;
+      text.innerHTML = done ? `The page${roots.length === 1 ? " above it was" : "s above it were"} approved on the site `
+        + "after this version of the site was built. That approval is not on the page yet: Claude writes it at the "
+        + `next Harvest, and then ${box.dataset.after}.` : box.dataset.text;
+    }
+    for (const pill of document.querySelectorAll(".pill.s-held[data-roots]")) {
+      const roots = pill.dataset.roots.split(" ").filter(Boolean), done = roots.length && roots.every((key) => signing.has(key));
+      if (!pill.dataset.built) { pill.dataset.built = pill.title; pill.dataset.builtText = pill.textContent; }
+      pill.textContent = done ? `signed by ${pill.dataset.names} · held until the Harvest` : pill.dataset.builtText;
+      pill.title = done ? "Still signed. The page above it was approved on the site; at the next Harvest Claude writes that "
+        + "sign-off, and this page's own sign-off counts again." : pill.dataset.built;
+    }
     // a question's sign-off card (its two levels) and the index on Progress: the pages still to sign, live
     for (const chip of document.querySelectorAll(".so-chip[data-keys]")) {
       const keys = chip.dataset.keys.split(" ").filter(Boolean), left = keys.filter((key) => !signing.has(key)).length;
@@ -913,6 +951,17 @@
   }
 
   function start() {
+    const content = document.querySelector(".node-content[data-signoff]");
+    if (content) {                                     // "waiting for approval" leads to where it is signed
+      for (const pill of content.querySelectorAll(".pill.s-waiting")) {
+        const link = document.createElement("a");
+        for (const { name, value } of pill.attributes) link.setAttribute(name, value);
+        link.href = content.dataset.signoffHref + "#" + content.dataset.signoffAnchor;
+        link.title = `Sign it on ${content.dataset.signoffQ}'s sign-off page. ` + (pill.title || "");
+        link.innerHTML = pill.innerHTML;
+        pill.replaceWith(link);
+      }
+    }
     watchHints();
     startWhere();
     pendingStep();
@@ -939,7 +988,42 @@
       if (!table.closest(".paged") && table.rows.length > ROWS + 3) pager(table, ROWS, () => "");
     }
     neighbourhoods();
+    diffSwitches();
     followHash();
+  }
+
+  /* "What changed" boxes (comments.text_diff_html): a switch at the top of each hides the words taken out, so the new
+     text reads alone; where words went out a thin red mark stays (hover: the words). One choice for every box,
+     remembered in this browser. */
+  function diffSwitches() {
+    const boxes = [...document.querySelectorAll(".page-diff")].filter((box) => box.querySelector("del"));
+    if (!boxes.length) return;
+    let hide = false;
+    try { hide = localStorage.getItem("kea-diff-hide-removed") === "1"; } catch (error) { /* private window */ }
+    const buttons = [];
+    const show = () => {
+      document.documentElement.classList.toggle("kea-diff-new", hide);
+      for (const button of buttons) {
+        button.textContent = hide ? "Show removed text" : "Hide removed text";
+        button.setAttribute("aria-pressed", String(hide));
+      }
+    };
+    for (const box of boxes) {
+      for (const gone of box.querySelectorAll("del")) gone.title = "Taken out: " + gone.textContent;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "pd-switch not-annotatable";
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        hide = !hide;
+        try { localStorage.setItem("kea-diff-hide-removed", hide ? "1" : "0"); } catch (error) { /* private window */ }
+        show();
+      });
+      const summary = box.querySelector(":scope > summary");
+      if (summary) summary.after(button); else box.prepend(button);
+      buttons.push(button);
+    }
+    show();
   }
 
   /* The small graph atop "About this page" (neighbours.py): Graph | List (remembered), and the lines from the page to

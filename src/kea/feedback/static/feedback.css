@@ -304,6 +304,7 @@ body.has-kindbar .fb-banner { margin-left: -30px; }
 .fb-dgroup-head{color:#3b4252}.fb-dgroup-head[aria-expanded=true]{background:#eef1f5;font-weight:600}
 .fb-dgroup-head.fb-pending{background:#fdecea;border:2px dashed #b3261e;color:#8c1d18}
 /* Approve, when there is no next step to ask for: the main button of the page */
+.fb-dpill.fb-d-soroute.fb-main{background:#1f5f99;border-color:#1f5f99;color:#fff;font-weight:600}.fb-dpill.fb-d-soroute.fb-main:hover{background:#174a78}
 .fb-dpill.fb-d-confirm.fb-main{background:#2e7d32;border-color:#2e7d32;color:#fff;font-weight:600}.fb-dpill.fb-d-confirm.fb-main:hover{background:#256a29}
 /* ‹ n of N ›: the pages that wait for a sign-off, top down (feedback.js renderSignNav) */
 .fb-signnav{display:flex;align-items:center;justify-content:space-between;gap:4px}.fb-signnav[hidden]{display:none}

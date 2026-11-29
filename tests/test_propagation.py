@@ -93,7 +93,7 @@ def test_retiring_a_question_keeps_decisions_and_marks_links(tmp_path):
     assert tree.retired["p:q-a"].header["retired"]["because"] == "asked the wrong unit"
 
 
-def test_a_held_page_names_the_page_that_needs_a_new_look_and_the_path(tmp_path):
+def test_a_held_page_names_the_page_that_needs_a_sign_off_again_and_the_path(tmp_path):
     doc = _guided(tmp_path)
     path = doc / "p/question/q-a.md"
     path.write_text(path.read_text().replace("title: Does it?", "title: Does it go down?"))
@@ -102,7 +102,7 @@ def test_a_held_page_names_the_page_that_needs_a_new_look_and_the_path(tmp_path)
     assert propagation.roots(tree, result) == [("p:q-a", ["p:r-a", "p:s-a", "p:q-a"])]
     notice = propagation.notice_html(tree, result, "")
     assert "Held: still signed" in notice and "no longer signed" not in notice
-    assert "Q1" in notice and "needs a new look" in notice and "its wording changed since it was signed" in notice
+    assert "Q1" in notice and "needs your sign-off again" in notice and "data-roots='p:q-a'" in notice and "its wording changed since it was signed" in notice
 
 
 def test_experiment_progress_lives_in_answer_and_moving_it_there_is_minor(tmp_path):
@@ -119,3 +119,33 @@ def test_experiment_progress_lives_in_answer_and_moving_it_there_is_minor(tmp_pa
     home = doc / "p/experiment/home.md" if (doc / "p/experiment/home.md").exists() else next(doc.glob("p/**/home.md"))
     home.write_text(home.read_text().rstrip() + "\n\nSo far, nothing is answered.\n")
     assert any("states progress" in note for note in nodes.load_tree(doc).notes)
+
+
+def test_a_question_built_on_a_decision_under_it_waits_and_never_holds_itself(tmp_path):
+    """A loop: the question relies on a decision that sits under it. The decision changes: the question waits for
+    its sign-off again (offered for signing), and the decision, signed again, is held by the question. Before 1.39.1
+    a cached answer made each hold the other: neither was offered, and Progress said 'waiting for you' forever."""
+    (tmp_path / "kea.yaml").write_text("pace: guided\n")
+    doc = _doc(tmp_path)
+    _page(doc, "p/decision/d-a.md", "id: d-a\ntype: decision\ntitle: Per donor\nshort: Per donor.\nparent: q-a\n"
+          "status: active")
+    path = doc / "p/question/q-a.md"
+    path.write_text(path.read_text().replace("status: open", "status: open\nrelations:\n  relies_on: [d-a]"))
+    _sign(doc, "home", "p-a", "d-a", "q-a", "h-a", "s-a", "r-a", "c-a")
+    assert all(graph.approved(node) for node in nodes.load_tree(doc).nodes.values())
+    decision = doc / "p/decision/d-a.md"
+    decision.write_text(decision.read_text().replace("title: Per donor", "title: Per donor and per cohort"))
+    ledger = graph.read_ledger(doc)
+    propagation.record_change(ledger, nodes.load_tree(doc).nodes["p:d-a"], "cohorts too")
+    graph.write_ledger(doc, ledger)
+    _sign(doc, "d-a")                                    # the decision is signed again as changed
+    tree = nodes.load_tree(doc)
+    question, decision_node = tree.nodes["p:q-a"], tree.nodes["p:d-a"]
+    assert question.waiting and question.held_by == []
+    assert [key for key, _ in question.upstream_changed] == ["p:d-a"]
+    assert decision_node.held_by == ["p:q-a"]                # counts again once the question is signed again
+    assert "p:q-a" in [node.key for node in signing.sign_order(tree)]
+    assert all(propagation.roots(tree, node) for node in tree.nodes.values() if node.held_by)
+    _sign(doc, "q-a")
+    tree = nodes.load_tree(doc)
+    assert tree.nodes["p:d-a"].held_by == [] and graph.approved(tree.nodes["p:d-a"])

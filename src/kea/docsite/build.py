@@ -92,8 +92,16 @@ def build_site(tree: Tree, site: Path, build_mode: str = "review", with_changelo
     from kea.docsite import signing
     hrefs = {key: relative for relative, (key, _) in renderer.pages.items()}
     # the pages that wait for a sign-off, top down (the site's "Approve & next" and ‹ › walk this list)
+    # each with the sign-off page of its question (signoff, question: where the site sends a reader to sign it)
+    from kea.docsite import graph as graph_module
+
+    def where_signed(node) -> dict:
+        home = graph_module.signoff_home(tree, node)
+        return {"signoff": f"{home[0].project}/signoffs/{home[0].id}.html", "question": home[0].number or home[0].label,
+                "level": home[1]} if home else {}
     sign_order = [{"key": node.key, "href": hrefs.get(node.key, ""), "label": node.label or "", "title": node.title,
-                   "type": node.type} for node in signing.sign_order(tree)] if tree.pace in ("design", "guided") else []
+                   "type": node.type, **where_signed(node)}
+                  for node in signing.sign_order(tree)] if tree.pace in ("design", "guided") else []
     # every page, top down, always in the same order (the site's n/p keys walk it; kea.js)
     (site / "_order.json").write_text(json.dumps(
         [{"key": node.key, "href": hrefs[node.key], "label": node.label or "", "title": node.title}

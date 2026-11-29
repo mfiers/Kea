@@ -346,8 +346,10 @@
     let byHref = {};
     try { byHref = Object.fromEntries(Object.entries(JSON.parse(box.dataset.pages || "{}")).map(([key, href]) => [href, key])); }
     catch (error) { /* no map: the route cells stay as built */ }
-    for (const td of document.querySelectorAll("td.rs-cell.rs-you")) {
-      const keys = Array.from(td.querySelectorAll(".rs-pages a")).map(link => byHref[link.getAttribute("href")]).filter(Boolean);
+    // (data-keys, Kea 1.39.1: the pages that need the sign-off, held pages replaced by the page they wait for)
+    for (const td of document.querySelectorAll("td.rs-cell.rs-you, .rs-live[data-keys]")) {
+      const keys = td.dataset.keys !== undefined ? td.dataset.keys.split(" ").filter(Boolean)
+        : Array.from(td.querySelectorAll(".rs-pages a")).map(link => byHref[link.getAttribute("href")]).filter(Boolean);
       const mark = td.querySelector(".rs");
       if (!mark.dataset.was) mark.dataset.was = mark.textContent;
       const all = keys.length && keys.every(key => signing.has(key));
