@@ -868,6 +868,38 @@
       pill.title = signed ? "Approved on the site; Claude writes the sign-off onto the page at the next Harvest" : pill.dataset.built;
     }
     for (const chip of document.querySelectorAll(".qstrip a.st[data-key]")) chip.classList.toggle("st-signing", signing.has(chip.dataset.key));
+    const openKeys = (item) => (item.dataset.open || "").split(" ").filter(Boolean);
+    // the strip's folded counts (H 1/3) and its "n not signed": the pages approved since the build count as signed
+    for (const count of document.querySelectorAll(".qstrip .st-count[data-open]")) {
+      const now = Number(count.dataset.signed) + openKeys(count).filter((key) => signing.has(key)).length;
+      count.textContent = `${count.dataset.letter} ${now}/${count.dataset.total}`;
+      count.classList.toggle("st-open", now < Number(count.dataset.total));
+    }
+    for (const where of document.querySelectorAll(".qstrip .st-where[data-open]")) {
+      const keys = openKeys(where), left = keys.filter((key) => !signing.has(key)).length, approved = keys.length - left;
+      where.textContent = where.dataset.base + (left ? ` · ${left} not signed` : " · all signed")
+        + (approved ? ` (${approved} wait${approved === 1 ? "s" : ""} for the Harvest)` : "");
+    }
+    // the small graph atop About this page: a page approved since the build shows ✓ as on the graph
+    for (const box of document.querySelectorAll(".ng-node[data-key]")) {
+      const signed = signing.has(box.dataset.key), mark = box.querySelector(".mk");
+      if (!mark || box.classList.contains("here") && !signed && !mark.dataset.was) continue;
+      if (!mark.dataset.was) { mark.dataset.was = mark.textContent; mark.dataset.cls = mark.className; box.dataset.open = box.classList.contains("open") ? "1" : ""; }
+      if (mark.dataset.cls === "mk ok") continue;                       // signed already: nothing to change
+      mark.textContent = signed ? "✓" : mark.dataset.was;
+      mark.className = signed ? "mk ok" : mark.dataset.cls;
+      if (!box.classList.contains("here")) box.classList.toggle("open", !signed && box.dataset.open === "1");
+    }
+    // a question's design banner: once every page of the design is approved (in one go or page by page), it says so
+    for (const banner of document.querySelectorAll(".kea-design-banner[data-keys]")) {
+      const keys = banner.dataset.keys.split(" ").filter(Boolean), done = keys.length && keys.every((key) => signing.has(key));
+      banner.classList.toggle("signed", !!done);
+      const ask = banner.querySelector(".design-ask"), note = banner.querySelector(".design-alt");
+      if (!banner.dataset.ask && ask) banner.dataset.ask = ask.innerHTML;
+      if (ask) ask.innerHTML = done ? `<b>✓ This question's design is signed: ${keys.length} page${keys.length === 1 ? "" : "s"}.</b> `
+        + "Claude writes the signatures onto the pages at the next Harvest." : banner.dataset.ask;
+      if (note) note.hidden = !!done;
+    }
   }
   window.addEventListener("kea-status", liveSignOffs);
   async function startWhere() {

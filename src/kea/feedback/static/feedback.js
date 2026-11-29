@@ -419,6 +419,7 @@
      writes each signature with batch: <question>). Before sending, the page is fetched again: when the design changed
      since it was opened, nothing is signed and the reader is asked to reload. */
   const isBatch = thread => /^Signs:/m.test(thread.text || "");
+  window.addEventListener("kea-status", () => { try { renderDesignSign(); } catch (error) { /* not on a question */ } });
   function renderDesignSign() {
     const box = container && container.querySelector(".kea-design[data-signs]");
     const slot = box && box.querySelector(".kea-design-act");
@@ -426,16 +427,30 @@
     // a design signed already, as shown now (an older sign-off, of other pages or versions, does not count here)
     const signsOf = thread => ((thread.text || "").match(/^Signs:\s*(.+)$/m) || ["", ""])[1].trim();
     const me = accountName || getName();
-    const sent = pageLevel().filter(thread => thread.tags.includes("approve") && isBatch(thread) && thread.author === me
+    // whoever signed it (on the site or by voice): the design is signed for every reader, not only for its signer
+    const sent = pageLevel().filter(thread => thread.tags.includes("approve") && isBatch(thread)
       && ["open", "planned"].includes(thread.status) && signsOf(thread) === box.dataset.signs).slice(-1)[0];
+    const keys = box.dataset.signs.split(",").map(item => item.trim().split("@")[0]).filter(Boolean);
+    const signing = new Set((window.keaStatus || {}).signing || []);
+    const pagesWord = count => count + (count === 1 ? " page" : " pages");
+    const intro = box.querySelector(":scope > p.help");
+    const signedNow = !!sent || (keys.length && keys.every(key => signing.has(key)));
+    if (intro) intro.hidden = signedNow;          // "Every page below waits for your signature": not once it is signed
+    const heading = box.querySelector(":scope > h2");
+    if (heading) { if (!heading.dataset.was) heading.dataset.was = heading.textContent; heading.textContent = signedNow ? "This question's design" : heading.dataset.was; }
+    const next = "Claude writes the signatures onto the pages at the next Harvest; "
+      + (box.dataset.after ? box.dataset.after + "." : "the steps run at Implement.");
     if (sent) {
       slot.replaceChildren(
         el("p", {}, el("b", {}, "✓ Design signed"), " by " + sent.author + (sent.created_at ? ", " + shortDate(sent.created_at) : "")
-          + " (" + ((count) => count + (count === 1 ? " page" : " pages"))(signsOf(sent).split(",").filter(Boolean).length) + "). "
-          + "Claude writes the signatures onto the pages at the next Harvest; "
-          + (box.dataset.after ? box.dataset.after + "." : "the steps run at Implement.")),
-        el("button", { class: "fb-secondary", type: "button", onclick: async () => {
-          await withdraw(sent, "design sign-off taken back"); } }, "Take it back"));
+          + " (" + pagesWord(signsOf(sent).split(",").filter(Boolean).length) + "). " + next),
+        sent.author === me ? el("button", { class: "fb-secondary", type: "button", onclick: async () => {
+          await withdraw(sent, "design sign-off taken back"); } }, "Take it back") : "");
+      return;
+    }
+    if (keys.length && keys.every(key => signing.has(key))) {        // every page approved, one by one or in parts
+      slot.replaceChildren(el("p", {}, el("b", {}, "✓ Every page of this design is signed"),
+        ` (${pagesWord(keys.length)}, on their own pages or in an earlier sign-off of this design). ` + next));
       return;
     }
     if (readOnly) {

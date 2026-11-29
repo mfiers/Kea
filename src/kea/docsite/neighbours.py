@@ -96,7 +96,8 @@ def _box(node, prefix: str, href: str, how: str = "", direction: str = "", here:
     tip = (f"{how}: " if how else "") + title + f"\n{kind}, {state}"
     classes = ["ng-node"] + (["here"] if here else []) + ([direction] if direction else []) \
         + (["open"] if not here and mark_class != "ok" else [])
-    return (f"<a class='{' '.join(classes)}' href='{escape(href)}' style='--c:{colour}' title='{escape(tip)}'"
+    return (f"<a class='{' '.join(classes)}' href='{escape(href)}' style='--c:{colour}' title='{escape(tip)}' "
+            f"data-key='{escape(node.key)}'" + (" data-waits=''" if mark_class == "wait" else "")
             + ("" if here else f" data-dir='{direction}'") + (" aria-current='page'" if here else "") + ">"
             f"<span class='tg' style='background:{colour}'>{escape(tag)}</span>"
             f"<span class='bd'><span class='tt'>{escape(node.title)}</span><span class='mt'>{escape(meta)}</span></span>"

@@ -171,3 +171,28 @@ def test_kea_sign_signs_only_what_the_design_may(tmp_path, capsys):
     assert "batch" not in signing.signatures(tree.nodes["p:h-a"])[0]          # signed alone first: kept so
     for name in ("r-a", "c-a", "q-b"):
         assert signing.signatures(tree.nodes["p:" + name]) == [], name
+
+
+def test_what_the_page_says_about_sign_offs_follows_approvals_given_since_the_build(tmp_path):
+    """The built banner, question strip and small graph name the pages they count, so the live layer (kea.js
+    liveSignOffs, feedback.js renderDesignSign, cycle.js progressLive) can follow the hub's status.signing: no
+    "waits for your signature" next to "✓ Signed" (Mark Fiers, 2026-11-29)."""
+    from pathlib import Path
+    from kea.docsite import neighbours, whereami
+    doc = _design(tmp_path)
+    tree = nodes.load_tree(doc)
+    question = tree.nodes["p:q-a"]
+    banner = SiteRenderer(tree, tmp_path / "site").design_banner(question)
+    assert "data-keys='p:home p:p-a p:q-a p:h-a p:s-a'" in banner and "class='design-ask'" in banner
+    strip = whereami.strip_html(tree, tree.nodes["p:h-a"], "../")
+    assert "class='st-where' data-base=" in strip and "p:h-a" in strip.split("data-open='")[1].split("'")[0]
+    assert f"data-key='{question.key}'" in strip                       # the question's own chip, too
+    small = neighbours.html(tree, tree.nodes["p:h-a"], "../", lambda other: other.key)
+    assert "data-key='p:q-a'" in small
+    static = Path(signing.__file__).parent / "static"
+    page_script = (static / "kea.js").read_text()
+    assert ".kea-design-banner[data-keys]" in page_script and ".qstrip .st-where[data-open]" in page_script
+    feedback = (Path(signing.__file__).parent.parent / "feedback/static/feedback.js").read_text()
+    assert "Every page of this design is signed" in feedback and 'addEventListener("kea-status", () => { try { renderDesignSign()' in feedback
+    progress = (Path(signing.__file__).parent.parent / "feedback/static/cycle.js").read_text()
+    assert ".upstream-notice .held-below" in progress and ".upstream-notice .changed-above" in progress

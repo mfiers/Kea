@@ -317,15 +317,17 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                              "server_version": __version__, "on_hub": spec.hub_menu is not None})
 
     def signing_pages(threads: list) -> list[str]:
-        """Pages signed on the site and not yet written onto the page: the page of each open Approve, and every
-        page on its 'Signs:' line (a bundle: one click signs a stage; docsite/signing.parse_signs)."""
+        """Pages signed on the site and not yet written onto the page: the page of each open Approve, or, when it
+        has a 'Signs:' line (a design signed in one go; docsite/signing.parse_signs), exactly the pages on it."""
         from kea.docsite.signing import parse_signs
         pages = set()
         for thread in threads:
             approving = "approve" in thread.tags or ("go" in thread.tags and thread.text.startswith("Approve &"))
             if approving and thread.status in ("open", "planned"):
-                pages.add(thread.page)
-                pages.update(key for key, _ in parse_signs(thread.text))
+                # a design signed in one go: exactly the pages on its Signs: line (as kea sign --pending signs them),
+                # not the question it was posted on unless the line names it
+                listed = [key for key, _ in parse_signs(thread.text)]
+                pages.update(listed or [thread.page])
         return sorted(pages)
 
     def signed_in(request: Request) -> dict:

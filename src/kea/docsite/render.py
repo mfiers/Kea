@@ -192,7 +192,7 @@ table.nodes tr.st-good{border-left-color:#2e9e5b}table.nodes tr.st-bad{border-le
 .node-data-sep .sep-tab.on{background:var(--kc,#556);color:#fff;padding-bottom:8px;cursor:default}
 .node-data-sep .sep-tab span.tab-count{display:inline-block;margin-left:7px;padding:0 6px;border-radius:8px;font:600 10.5px/1.5 system-ui,sans-serif;letter-spacing:0;background:color-mix(in srgb,var(--kc,#556) 22%,#fff);color:inherit}
 .node-data-sep .sep-tab.on span.tab-count{background:#fff3;color:#fff}
-.kea-design-banner .design-alt{display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--muted);cursor:help}.kea-design-banner .design-alt .info{font-style:normal;margin-right:3px}
+.kea-design-banner.signed{border-color:#2e9e5b;background:#e9f6ec}.kea-design-banner.signed a{display:none}.kea-design-banner .design-alt{display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--muted);cursor:help}.kea-design-banner .design-alt .info{font-style:normal;margin-right:3px}
 /* the small graph atop the About tab (neighbours.py, _assets/kea.js drawNeighbours): the graph view's boxes */
 .about-switch{display:flex;justify-content:flex-end;gap:2px;margin:10px 0 6px}.about-switch button{border:1px solid var(--line);background:#fff;color:var(--muted);font:600 12px system-ui,sans-serif;padding:3px 11px;cursor:pointer}.about-switch button:first-child{border-radius:6px 0 0 6px}.about-switch button:last-child{border-radius:0 6px 6px 0}.about-switch button[aria-pressed=true]{background:#eef1f5;color:var(--fg);box-shadow:inset 0 0 0 1px #9aa3b2}
 .about-views[data-view=graph] .about-list,.about-views[data-view=list] .about-graph{display:none}

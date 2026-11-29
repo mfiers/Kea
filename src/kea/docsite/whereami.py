@@ -185,7 +185,9 @@ def strip_html(tree: Tree, node: Node, prefix: str) -> str:
             return ""
         signed = sum(graph.approved(item) for item in items)
         letter = items[0].tag[:1] if items[0].tag else kind[:1].upper()
-        count = (f"<span class='st st-count t-{esc(kind)}{'' if signed == len(items) else ' st-open'}' title='{signed} of {len(items)} signed'>"
+        unsigned = " ".join(item.key for item in items if not graph.approved(item))
+        count = (f"<span class='st st-count t-{esc(kind)}{'' if signed == len(items) else ' st-open'}' title='{signed} of {len(items)} signed' "
+                 f"data-letter='{esc(letter)}' data-signed='{signed}' data-total='{len(items)}' data-open='{esc(unsigned)}'>"
                  f"{esc(letter)} {signed}/{len(items)}</span>")
         here = [item for item in items if item.key == node.key]
         if len(items) > 8:
@@ -202,12 +204,14 @@ def strip_html(tree: Tree, node: Node, prefix: str) -> str:
         where = f"{total} page{'s' if total != 1 else ''}"
     else:
         where = f"{esc(node.tag or node.title)} · beside {esc(question.number)}"
+    base = where
     where += f" · {waiting} not signed" if waiting else " · all signed"
+    unsigned = " ".join(item.key for item in on_route if not graph.approved(item))
     sep = "<span class='st-dot'>·</span>"
-    parts = [f"<a class='st t-question{'' if graph.approved(question) else ' st-open'}{' st-here' if question.key == node.key else ''}' "
+    parts = [f"<a class='st t-question{'' if graph.approved(question) else ' st-open'}{' st-here' if question.key == node.key else ''}' data-key='{esc(question.key)}' "
              f"href='{prefix}{question.url}' title='{esc(question.number + ' · ' + question.title)}'>{esc(question.number)}</a>"]
     parts += [sep + item for item in route if item]
     if any(beside):
         parts.append("<span class='st-beside'>beside</span>" + "".join(item for item in beside if item))
     return (f"<div class='qstrip not-annotatable' data-question='{esc(question.key)}'>{''.join(parts)}"
-            f"<span class='st-where'>{where}</span></div>")
+            f"<span class='st-where' data-base='{base}' data-open='{esc(unsigned)}'>{where}</span></div>")

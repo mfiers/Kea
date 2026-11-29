@@ -650,8 +650,10 @@ class SiteRenderer:
         pages = graph.question_design(self.tree, node) if node.type == "question" else []
         if not pages:
             return ""
-        return (f"<div class='kea-design-banner not-annotatable'><b>This question's design waits for your signature: "
-                f"{len(pages)} page{'s' if len(pages) != 1 else ''}.</b> <a href='#design-sign'>Review and sign it ↓</a>"
+        keys = " ".join(page.key for page in pages)
+        return (f"<div class='kea-design-banner not-annotatable' data-keys='{esc(keys)}' data-count='{len(pages)}'>"
+                f"<span class='design-ask'><b>This question's design waits for your signature: "
+                f"{len(pages)} page{'s' if len(pages) != 1 else ''}.</b> <a href='#design-sign'>Review and sign it ↓</a></span>"
                 "<small class='design-alt' title='Signing the design signs these pages in one go, each bound to the "
                 "version shown. You can instead open each page and press Approve there: a page signed alone leaves the "
                 "design and is not signed again.'><span class='info' aria-hidden='true'>ⓘ</span> Or sign each page on its "
@@ -1396,17 +1398,20 @@ class SiteRenderer:
         changed_above = [node for node in waiting if node.upstream_changed]
         if held or changed_above:       # propagation.py: sign-offs that count only with what they were built on
             parts.append("<div class='upstream-notice not-annotatable'>"
-                         + (f"<p><b>{len(changed_above)} of these were signed before a page they are built on "
+                         + (f"<p class='changed-above' data-keys='{esc(' '.join(node.key for node in changed_above))}'>"
+                            f"<b>{len(changed_above)} of these were signed before a page they are built on "
                             "changed</b>; each shows what changed. Approve if it still holds, Revise if not.</p>"
                             if changed_above else "")
-                         + (f"<p><b>{len(held)} signed page(s) are held</b>: still signed, but a page above them "
+                         + (f"<p class='held-below' data-count='{len(held)}' data-above='"
+                            + esc(" ".join(sorted({key for node in held for key in node.held_by})))
+                            + f"'><b>{len(held)} signed page(s) are held</b>: still signed, but a page above them "
                             "needs a new look (it is in the list below). They "
                             "need no click: each counts as signed again once the pages above it are signed again "
                             "(unless one of those changed; then it shows up in this list).</p>" if held else "")
                          + "</div>")
         if waiting:
             first = node_href(waiting[0], prefix)
-            parts.append("<p class='help'>Top down, one page at a time: read the page, then press <b>✓ Approve &amp; "
+            parts.append("<p class='help' id='sign-help'>Top down, one page at a time: read the page, then press <b>✓ Approve &amp; "
                          "next</b> on it; it signs that page only and opens the next one. Nothing starts when you "
                          "click: Claude writes the sign-offs onto the pages at the next Harvest.</p>"
                          f"<p class='not-annotatable'><a class='sign-start' id='sign-start' href='{esc(first)}' title='Open the first page in this list that is not signed yet; on it, ✓ Approve &amp; next signs it and opens the next.'>"

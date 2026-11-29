@@ -356,9 +356,9 @@
       if (!folded.has(band.id)) for (const [col, list] of Object.entries(band.hidden || {})) {
         const kinds = col === "6" ? "pages beside the route" : "figures";
         box.append(el("button", { type: "button", class: "xg-hid", style: `left:${colX[col] - colX[0] + 8}px;top:${PAD}px;width:${SLIM_W}px`,
-          title: `${list.length} ${kinds}${list.some((node) => node.waiting) ? ", one waits for your sign-off" : ""}: click to show the column`,
+          title: `${list.length} ${kinds}${list.some((node) => node.waiting && !signing.has(node.key)) ? ", one waits for your sign-off" : ""}: click to show the column`,
           onclick: (event) => { event.stopPropagation(); toggleColumn(Number(col)); } },
-          String(list.length), list.some((node) => node.waiting) ? el("i", { "aria-hidden": "true" }, "●") : null));
+          String(list.length), list.some((node) => node.waiting && !signing.has(node.key)) ? el("i", { "aria-hidden": "true" }, "●") : null));
       }
       if (folded.has(band.id)) box.append(el("div", { class: "xg-sum", style: `left:${colX[usedCols[1] || 0] - colX[0] + 8}px` }, summary(band)));
       band.box = box;

@@ -253,6 +253,10 @@ def test_sign_offs_wait_for_the_harvest(tmp_path, capsys):
     assert signed.status_code == 200 and signed.json()["thread"]["page_version"] == "v7"
     status = client.get("/api/status").json()
     assert "goes" not in status and status["signing"] == ["p:h-a", "p:s-a"] and status["unplanned"] == 1
+    # a design signed on its question that does not name the question (signed before): only the pages on the line
+    client.post("/api/threads", json={**body, "page": "p:q-a", "text": "Sign this design\nSigns: p:d-a@v1", "tags": ["approve"]})
+    assert client.get("/api/status").json()["signing"] == ["p:d-a", "p:h-a", "p:s-a"]
+    client.post("/api/threads/" + store.threads(events)[-1].thread_id + "/status", json={"status": "resolved"})
     common = ["--events", str(events), "watch", "--interval", "0.05", "--no-heartbeat", "--cycle-log", str(log)]
     assert cli.main(common + ["--deadline", str(time.time() + 0.3)]) == 30          # nothing wakes it but a PI
     plain = store.threads(events)[0]

@@ -317,7 +317,26 @@
     if (start) { start.hidden = !first; if (first) start.href = PREFIX + first.href; }
     // the count of "Needs your sign-off": the rows still waiting for a click
     const count = document.querySelector("h2 .count");
-    if (count) count.textContent = document.querySelectorAll(".progress-table tr[data-page]:not(.signed-live)").length;
+    const left = document.querySelectorAll(".progress-table tr[data-page]:not(.signed-live)").length;
+    if (count) count.textContent = left;
+    const help = document.getElementById("sign-help");
+    if (help) help.hidden = !left;
+    // the notices under it: what they count, less what was approved since the build
+    const keysOf = (item, name) => (item.dataset[name] || "").split(" ").filter(Boolean);
+    for (const notice of document.querySelectorAll(".upstream-notice .changed-above")) {
+      notice.hidden = keysOf(notice, "keys").every(key => signing.has(key));
+    }
+    for (const notice of document.querySelectorAll(".upstream-notice .held-below")) {
+      if (!notice.dataset.was) notice.dataset.was = notice.innerHTML;
+      const above = keysOf(notice, "above"), cleared = above.length && above.every(key => signing.has(key));
+      const held = Number(notice.dataset.count);
+      notice.innerHTML = !cleared ? notice.dataset.was : `<b>${held} signed page(s) are held until the Harvest</b>: the pages `
+        + "above them are signed again now; once Claude writes those sign-offs onto the pages, these count as signed again. "
+        + "They need no click.";
+    }
+    for (const notice of document.querySelectorAll(".upstream-notice")) {
+      notice.hidden = [...notice.children].every(item => item.hidden);
+    }
     // Claude's next steps: when they run
     const when_ = { "collecting": "next Harvest → plan; runs at Implement", "harvest-requested": "being planned now",
       "harvested": "in the plan (see Plan); runs at Implement", "implement-requested": "Implement asked",
