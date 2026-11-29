@@ -170,6 +170,7 @@ class Tree:
     pace: str = "free"                                   # kea.yaml pace: design / guided / free (graph.py)
     doc_root: Path | None = None                         # the doc/ folder it was loaded from (graph.apply)
     retired: dict = field(default_factory=dict)          # key -> Node: pages with retired: (propagation.py)
+    runs: dict = field(default_factory=dict)             # step key -> runs, newest first (runs.py, doc/_runs/)
 
     def resolve(self, target: str, project: str) -> Node | None:
         """A node from a link target 'id' (same project) or 'project:id'."""
@@ -302,8 +303,9 @@ def load_tree(doc: Path = DOC, baseline: bool = False) -> Tree:
     tree.problems.extend(id_problems)
     tree.notes.extend(id_notes)
     _reverse_edges(tree)
-    from kea.docsite import graph
+    from kea.docsite import graph, runs
     graph.apply(tree, doc, baseline)
+    runs.attach(tree, doc)                      # what ran for each step (doc/_runs/, kea run)
     return tree
 
 

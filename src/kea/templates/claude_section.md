@@ -19,6 +19,10 @@
 - Before working on a question: `kea context <question>` (premises, decisions in force, caveats, evidence so far,
   open comments, gaps); fix hypotheses (`fixed_before_results: true`) and commit them before the test runs; after
   the run, re-check the caveats and update `answer:` and the summaries. `kea context <experiment>` shows open work.
+- Run every step with `kea run <step>` (Kea 1.40), never its Makefile target by hand: give the step a `run:` block
+  (`command:`, `outputs:`, optional `inputs:`), commit the code first; it refuses a dirty tree, an unsigned design
+  and existing outputs, records what ran in `doc/_runs/` (commit, code, inputs, outputs, environment, time, log)
+  and commits the record; the site shows it on the step page. Deviations from the signed plan: `--deviation "…"`.
 - Review cycle: `kea watch` waits; comments alone never wake it. Exit 10 (a PI pressed Harvest): fold the
   comments into `doc/_cycles/cycle-NNN.md` (`kea reply … --status planned`), then always `kea cycle plan-updated
   --commit …` (it ends the harvest). Exit 20 (Implement) → `kea cycle start`, implement, run entry, replies with

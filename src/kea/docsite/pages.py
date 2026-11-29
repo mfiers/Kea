@@ -13,7 +13,7 @@ import shutil
 from pathlib import Path
 
 from kea.config import SETTINGS
-from kea.docsite import artefacts, changes, codepages, comments, graph, history, mode, propagation, questions, signing, versions
+from kea.docsite import artefacts, changes, codepages, comments, graph, history, mode, propagation, questions, runs, signing, versions
 from kea.docsite.nodes import PROJECT_ROOT, TYPE_LABELS, TYPE_PLURALS, Node, Tree
 from kea.docsite.nodes import natural  # noqa: E402
 from kea.docsite import whereami
@@ -421,6 +421,12 @@ class SiteRenderer:
                     if entry:
                         self.downloads.add(entry)
                     self.data_files.add(value.strip())
+                    made = runs.run_of_file(self.tree, value)          # the run that wrote it, and whether it still is
+                    if made:
+                        state = runs.now_state(made[1]) if made[1].get("sha256") and "files" not in made[1] else "unchecked"
+                        cls, word = runs.NOW_WORDS[state]
+                        link += (f" · from <a href='{esc(prefix + made[0].url())}'>the run of {esc(made[0].when())}</a>"
+                                 + (f" <span class='{cls}'>{word}</span>" if state in ("changed", "missing") else ""))
                     items.append((f"<li>data: <a href='{esc(href)}'>{text}</a>" if href else f"<li>data: {text}")
                                  + link + "</li>")
         return (f"<ul class='sources'>{''.join(items)}</ul>" if items else "")
@@ -1054,6 +1060,15 @@ class SiteRenderer:
             tabs = self.experiment_tabs(node, prefix, context)
         else:
             parts.append(self.media_html(node, prefix, context, embedded, colour))
+        # what ran (kea run, 1.40): a step's command and last run; for its results, figures, artefacts the run
+        # that wrote their files; visible here, not folded under About
+        if node.type == "step":
+            parts.append(runs.summary_line(self.tree, node, prefix))
+            run_tab = runs.runs_tab(self.tree, node, prefix)
+            if run_tab:
+                tabs.append(run_tab)
+        elif node.type in ("result", "figure", "artefact"):
+            parts.append(runs.made_by_line(self.tree, node, prefix))
         uid = str(node.header.get("uid") or "")
         pid = ""
         if uid:      # the permanent identifiers, atop the About tab; a click copies the link (TOPBAR_JS)
@@ -1287,6 +1302,17 @@ class SiteRenderer:
         prefix = prefix_for("code/index.html")
         self.write("code/index.html", page("Code", crumbs([("Code", None)], prefix) +
                                            codepages.index_body(self.code, prefix), prefix, None, self.tree))
+
+    def run_pages(self) -> None:
+        """<experiment>/runs/<step id>/<run id>.html: one page per record in doc/_runs (kea run, 1.40)."""
+        for step_runs in self.tree.runs.values():
+            for run in step_runs:
+                relative = run.url()
+                prefix = prefix_for(relative)
+                body = runs.run_page_body(self.tree, run, prefix, self.code_href)
+                title = f"Run of {run.data.get('step_label') or run.step} · {run.when()}"
+                self.write(relative, page(title, body, prefix, run.step.partition(":")[0], self.tree, wide=True).replace(
+                    "</style>", codepages.pygments_css() + "</style>", 1))
 
     def change_pages(self) -> list[changes.Run]:
         from kea.feedback import store
@@ -1799,6 +1825,7 @@ class SiteRenderer:
             self.relations_page(project)
             self.objects_page(project)
         self.code_pages()
+        self.run_pages()
         runs = self.change_pages() if mode.WITH_CHANGELOG else []
         if mode.MODE != "public":
             self.plan_pages()

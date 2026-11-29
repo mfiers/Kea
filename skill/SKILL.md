@@ -204,6 +204,7 @@ running the steps and writing results (4–5) the next, and concluding (6–8) t
 3. **Fix the test before running it.** Write hypothesis pages with the test, `prediction:` (what you expect to observe) and `criterion:` (what result counts as support, what counts against, and what is inconclusive), and `fixed_before_results: true`, and commit them before the test runs; the commit time is the record. Work that was not fixed in advance gets `analysis: exploratory` on its results and conclusions.
 4. **Do the work reproducibly.** Write step and decision pages. Code goes in scripts with Makefile targets (one per
    step), with seeds and versions, and new versioned output files. Never analyse in the chat.
+   - **Run every step with `kea run <step>` (Kea 1.40), never its Makefile target by hand.** Give the step a `run:` block in its front matter (unsigned: the text says what the step does, this says how it is executed): `run: {command: make mixing, outputs: [data/final/s-mixing/v001/], inputs: [...]}`. Commit the code first: `kea run` refuses a tree with modified or untracked files, a step whose design is not signed (pace: design or guided; `--unsigned "why"` only when the owner said so in chat), and outputs that exist already (a rerun gets a new version, v002, in `run.outputs` and the Makefile). `kea run S3 --dry-run` shows what would run. It runs the command (output on screen and in `data/logs/`), writes the record `doc/_runs/<experiment>/<step>/<time>-<commit>.yaml` (commit, command and `make -n`, scripts with blob hashes, inputs and outputs with sha256, environment, start, end, seconds, exit status, log tail, deviations), sets the step `status: done` and commits the record, the status and the outputs git tracks. A failed run is recorded too; fix, commit, run again. Say what deviates from the signed plan with `--deviation "…"` (repeatable); pass the agent run with `--run <run id>` (or KEA_AGENT_RUN). Result pages then name the run's output files in `sources:`; the site shows on each result which run made them, and on the step page every run, with the code as it ran. `kea run --verify` checks the outputs against their records.
 5. **Write what came out.**
    - **Result pages:** every number comes from a file named in `sources:`. Null results get pages too.
    - **Figures:** made by scripts, with full captions.
@@ -275,7 +276,7 @@ The site is a graph a reader grasps one page at a time. Keep it as small and as 
   Prefer a typed relation over `relies_on` (a step that follows a decision: `decided_in`).
 - **Steps read as the Methods section of a paper**: what was done to which data (dataset, version, n of donors and
   cells), with which tool and version (package, function, parameters, seed), which test and why (unit, sidedness,
-  correction, number of permutations), and which files came out. Name the script and its Makefile target. A step
+  correction, number of permutations), and which files came out. Name the script and its Makefile target, and give the step its `run:` block (`kea run`). A step
   that says only "ran the analysis" is not finished.
 - Figures: made by scripts from saved tables, new version per change; captions with title, take-home and per
   panel take-home / Shows / Method / Statistics (`kea build` notes missing parts). Make figures at their printed
