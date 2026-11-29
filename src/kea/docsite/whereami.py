@@ -15,6 +15,8 @@ shared resources) show neither.
 """
 from __future__ import annotations
 
+from kea.docsite import mode
+
 from collections import Counter
 
 from kea.docsite.nodes import Node, Tree, natural
@@ -214,4 +216,7 @@ def strip_html(tree: Tree, node: Node, prefix: str) -> str:
     if any(beside):
         parts.append("<span class='st-beside'>beside</span>" + "".join(item for item in beside if item))
     return (f"<div class='qstrip not-annotatable' data-question='{esc(question.key)}'>{''.join(parts)}"
-            f"<span class='st-where' data-base='{base}' data-open='{esc(unsigned)}'>{where}</span></div>")
+            f"<span class='st-where' data-base='{base}' data-open='{esc(unsigned)}'>{where}</span>"
+            + (f"<a class='st-signoffs' href='{prefix}{question.project}/signoffs/{question.id}.html' title='Everything "
+               f"of {esc(question.number)} that is signed, plan and interpretation apart, on one page'>Sign-offs →</a>"
+               if graph.signs(tree) and mode.MODE != "public" else "") + "</div>")

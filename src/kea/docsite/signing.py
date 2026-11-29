@@ -155,6 +155,16 @@ def stale(node) -> list[dict]:
     return [item for item in items if not holds(item, node)]
 
 
+LEVEL = re.compile(r"^Level:\s*(plan|interpretation)\s*$", re.M)
+
+
+def batch_level(text: str) -> str:
+    """'interpretation' for a question's interpretation signed in one go (a 'Level: interpretation' line, Kea
+    1.39.0), else 'plan' (its design: "Sign this design", "Sign the plan")."""
+    found = LEVEL.search(text or "")
+    return found.group(1) if found else "plan"
+
+
 def batch_label(signature: dict, tree=None) -> str:
     """The page whose design a batch signature came with ("Q1" with the tree, else its id), from its key."""
     key = str(signature.get("batch") or "")
@@ -171,7 +181,8 @@ def describe(signature: dict, node, tree=None) -> str:
     parts += [str(signature["date"])] if signature.get("date") else []
     parts += [how] if how else []
     if signature.get("batch"):
-        parts.append(f"signed in one go with the design of {batch_label(signature, tree)}")
+        what = "interpretation" if signature.get("level") == "interpretation" else "design"
+        parts.append(f"signed in one go with the {what} of {batch_label(signature, tree)}")
     which = state(signature, node)
     if which == "minor":
         edits = [edit for edit in signature.get("minor") or [] if isinstance(edit, dict)]
@@ -467,18 +478,31 @@ def apply_thread(tree, thread, resolve) -> int:
     from kea.docsite import graph, identity
     listed = parse_signs(thread.text)
     items = listed or [(thread.page, thread.page_version)]
-    batch = {"batch": thread.page} if listed else {}
     owner = tree.nodes.get(thread.page)
-    allowed = (graph.question_design_parts(tree, owner)[2] if listed and tree.pace == "design" and owner is not None
-               and owner.type == "question" else None)     # a stage bundle of 1.29-1.31.0: the pages it names
+    question = owner if owner is not None and owner.type == "question" else None
+    # "Sign the interpretation" on a question's sign-off page (1.39.0): only that question's results and conclusions
+    interpretation = bool(listed) and batch_level(thread.text) == "interpretation"
+    batch = ({"batch": thread.page, **({"level": "interpretation"} if interpretation else {})} if listed else {})
+    if interpretation:
+        allowed = {node.key for node in graph.question_signoffs(tree, question).get("interpretation", [])} \
+            if question is not None else set()
+    else:
+        allowed = (graph.question_design_parts(tree, owner)[2] if listed and tree.pace == "design"
+                   and question is not None else None)     # a stage bundle of 1.29-1.31.0: the pages it names
+        if listed and tree.pace != "design" and question is not None:   # pace: guided, the plan of a question
+            allowed = {node.key for node in graph.question_signoffs(tree, question).get("plan", [])}
     refused = []
     for label, version in items:
         node = tree.nodes.get(label) or resolve(label)
-        if listed and node.type in ("result", "conclusion"):
-            refused.append(f"{node.label}: a {node.type} is reviewed one page at a time, never in a batch")
+        if listed and not interpretation and node.type in ("result", "conclusion"):
+            refused.append(f"{node.label}: a {node.type} is signed with its question's interpretation, never with a plan")
+            continue
+        if interpretation and node.type not in ("result", "conclusion"):
+            refused.append(f"{node.label}: a {node.type} is part of the plan, never of an interpretation")
             continue
         if allowed is not None and node.key not in allowed:
-            refused.append(f"{node.label}: not a page of the design of {owner.number or owner.label}")
+            what = "the interpretation" if interpretation else "the design"
+            refused.append(f"{node.label}: not a page of {what} of {owner.number or owner.label if owner else thread.page}")
             continue
         if version and identity.version_of(node) != version:
             old = find_wording(node, version=version)
@@ -498,7 +522,8 @@ def apply_thread(tree, thread, resolve) -> int:
                  "thread": thread.thread_id, **batch, "content": signed, **upstream}
         add_signature(node, entry)
         print(f"{node.label}: signed by {thread.author}"
-              + (f" (in one go with the design of {batch_label(batch, tree)})" if batch else "")
+              + (f" (in one go with the {'interpretation' if interpretation else 'design'} of {batch_label(batch, tree)})"
+                 if batch else "")
               + ("" if signed == content(node) else " (an earlier wording: the page waits again)"))
     for reason in refused:
         print(f"{reason}: NOT signed")

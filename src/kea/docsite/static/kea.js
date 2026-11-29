@@ -885,9 +885,22 @@
       banner.classList.toggle("signed", !!done);
       const ask = banner.querySelector(".design-ask"), note = banner.querySelector(".design-alt");
       if (!banner.dataset.ask && ask) banner.dataset.ask = ask.innerHTML;
-      if (ask) ask.innerHTML = done ? `<b>✓ This question's design is signed: ${keys.length} page${keys.length === 1 ? "" : "s"}.</b> `
+      if (ask) ask.innerHTML = done ? `<b>✓ Signed: ${keys.length} page${keys.length === 1 ? "" : "s"}.</b> `
         + "Claude writes the signatures onto the pages at the next Harvest." : banner.dataset.ask;
       if (note) note.hidden = !!done;
+    }
+    // a question's sign-off card (its two levels) and the index on Progress: the pages still to sign, live
+    for (const chip of document.querySelectorAll(".so-chip[data-keys]")) {
+      const keys = chip.dataset.keys.split(" ").filter(Boolean), left = keys.filter((key) => !signing.has(key)).length;
+      const words = chip.querySelector("span");
+      chip.classList.toggle("so-open", left > 0);
+      if (words) words.textContent = left ? `${left} to sign` : keys.length ? "signed · waits for the Harvest" : "all signed";
+    }
+    for (const card of document.querySelectorAll(".so-card")) card.classList.toggle("so-card-open", !!card.querySelector(".so-chip.so-open"));
+    for (const cell of document.querySelectorAll(".so-live-count[data-keys]")) {
+      const keys = cell.dataset.keys.split(" ").filter(Boolean), left = keys.filter((key) => !signing.has(key)).length;
+      cell.textContent = left ? `● ${left} to sign` : "✓ signed · waits for the Harvest";
+      cell.classList.toggle("rs-you", left > 0); cell.classList.toggle("rs-done", !left);
     }
   }
   window.addEventListener("kea-status", liveSignOffs);

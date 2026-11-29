@@ -25,7 +25,7 @@ IDS = {"uid1": {"key": "x:q-a", "version": "v1q", "source": "doc/x/question/q-a.
        "uid0": {"key": "x:home", "version": "v1h", "source": "doc/x/experiment/home.md"}}
 
 
-def published(tmp_path):
+def published(tmp_path, extra: dict | None = None):
     the_hub = hub.Hub(tmp_path / "hub")
     the_hub.init("https://kea.example.org")
     secrets = the_hub.add("demo", "Demo project")
@@ -38,7 +38,7 @@ def published(tmp_path):
                                               "data-signs='x:p-a@v1p, x:q-a@v1q' data-count='2' "
                                               "data-label='Sign this design (2 pages)' data-after=''></section></html>",
                            "site/x/p-a.html": "<html>nothing to sign</html>",
-                           "doc/x/premise/p-a.md": "---\nid: p-a\nprediction: counted once\n---\nText.\n"})
+                           "doc/x/premise/p-a.md": "---\nid: p-a\nprediction: counted once\n---\nText.\n", **(extra or {})})
     headers = {**agent_headers(secrets["key"]), "X-Kea-Sha256": hashlib.sha256(archive).hexdigest()}
     assert client.post("/p/demo/hub/lease", headers=agent_headers(secrets["key"]), json={"host": "h"}).status_code == 200
     assert client.post("/p/demo/hub/publish", content=archive, headers=headers).status_code == 200
@@ -154,7 +154,7 @@ def test_one_questions_design_in_one_go_as_the_site_button(tmp_path):
     assert store.threads(events) == []
     text, failed = call(client, token, "sign_question_design", project="demo", page="Q1", confirmed=True,
                         design_check=check)
-    assert not failed and "Approved the design" in text
+    assert not failed and "Approved the plan" in text
     thread = store.threads(events)[0]
     assert thread.page == "x:q-a" and thread.tags == ["approve"]
     assert signing.parse_signs(thread.text) == [("x:p-a", "v1p"), ("x:q-a", "v1q")]

@@ -645,98 +645,194 @@ class SiteRenderer:
                 "right here. Or tell Claude in chat.</p></div></section>")
 
     def design_banner(self, node: Node) -> str:
-        """Atop a question's page under pace: design, while its design waits: how many pages, and a link down to
-        the review ('' otherwise)."""
-        pages = graph.question_design(self.tree, node) if node.type == "question" else []
-        if not pages:
+        """Atop a question's page while pages of it wait for a sign-off: how many, per level (plan, interpretation),
+        and the way to its sign-off page ('' otherwise; Kea 1.39.0)."""
+        found = graph.question_signoffs(self.tree, node) if node.type == "question" and mode.MODE != "public" else {}
+        waiting = {level: [item for item in items if graph.signoff_state(item) == "waiting"]
+                   for level, items in found.items()}
+        if not any(waiting.values()):
             return ""
-        keys = " ".join(page.key for page in pages)
-        return (f"<div class='kea-design-banner not-annotatable' data-keys='{esc(keys)}' data-count='{len(pages)}'>"
-                f"<span class='design-ask'><b>This question's design waits for your signature: "
-                f"{len(pages)} page{'s' if len(pages) != 1 else ''}.</b> <a href='#design-sign'>Review and sign it ↓</a></span>"
-                "<small class='design-alt' title='Signing the design signs these pages in one go, each bound to the "
-                "version shown. You can instead open each page and press Approve there: a page signed alone leaves the "
-                "design and is not signed again.'><span class='info' aria-hidden='true'>ⓘ</span> Or sign each page on its "
-                "own: open it and press Approve.</small></div>")
+        keys = " ".join(item.key for items in waiting.values() for item in items)
+        words = " and ".join(f"{label} {len(waiting[level])} page{'s' if len(waiting[level]) != 1 else ''}"
+                             for level, label in (("plan", "plan:"), ("interpretation", "interpretation:"))
+                             if waiting[level])
+        count = sum(len(items) for items in waiting.values())
+        return (f"<div class='kea-design-banner not-annotatable' data-keys='{esc(keys)}' data-count='{count}'>"
+                f"<span class='design-ask'><b>Waits for your signature: {esc(words)}.</b> "
+                f"<a href='{esc(self.signoff_href(node, prefix_for(node.url)))}'>Open the sign-off page →</a></span>"
+                "<small class='design-alt' title='On the sign-off page each level has one button that signs its open "
+                "pages in one go, each bound to the version shown; each page also has its own Approve there and on the "
+                "page itself.'><span class='info' aria-hidden='true'>ⓘ</span> Or sign each page on its own: open it "
+                "and press Approve.</small></div>")
 
-    def design_sign_html(self, node: Node, prefix: str, context: LinkContext) -> str:
-        """pace: design, on a question's page: every page of its design that waits (graph.question_design), in full
-        (title, summary, every signed field and link, text), and one button that signs exactly these pages, each
-        bound to the version shown (feedback.js renderDesignSign: an Approve thread on the question with a
-        'Signs: key@version, …' line; kea sign --pending writes each signature with batch: <question>)."""
-        from kea.docsite import identity
-        pages, needed, _ = graph.question_design_parts(self.tree, node)
-        if not pages:
-            return ""
-
+    def signed_view(self, item: Node, prefix: str, context: LinkContext) -> str:
+        """Every field a signature on the page covers (signing.signed_part), so nothing is signed that is not shown:
+        the summary, the other signed fields and links, the text (the title is the caller's heading)."""
         def page_ref(project: str, key) -> str:
             other = self.tree.nodes.get(str(key)) or self.tree.nodes.get(f"{project}:{key}")
             return node_link(other, prefix) if other is not None else esc(str(key))
 
         def extra(value: dict) -> str:        # what a link says besides its target (because: …): signed, so shown
-            rest = {key: item for key, item in value.items() if key != "id"}
-            return (" — " + "; ".join(f"{esc(key.replace('_', ' '))}: {esc(item if isinstance(item, str) else json.dumps(item, ensure_ascii=False))}"
-                                      for key, item in rest.items())) if rest else ""
-        blocks = []
-        for item in pages:
-            # every field that the signature covers (signing.signed_part), so nothing is signed that is not shown:
-            # title and summary in the heading, the text below, all else here
-            header, _ = signing.signed_part(item.header, item.body)
-            fields = []
-            for name, value in header.items():
-                if name in ("id", "type", "title", "short") or value in (None, "", [], {}):
-                    continue
-                if name == "parent":
-                    shown = f"<p>{page_ref(item.project, value)}</p>"
-                elif name == "relations" and isinstance(value, dict):
-                    for relation, targets in value.items():
-                        entries = [page_ref(item.project, target.get("id")) + extra(target) if isinstance(target, dict)
-                                   else page_ref(item.project, target)
-                                   for target in (targets if isinstance(targets, list) else [targets])]
-                        if entries:
-                            fields.append(f"<dt>{esc(relation.replace('_', ' '))}</dt><dd><p>{'<br>'.join(entries)}</p></dd>")
-                    continue
-                elif isinstance(value, str) and len(value) > 40:
-                    shown = render_markdown(value, context)
-                else:
-                    shown = f"<p>{esc(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))}</p>"
-                fields.append(f"<dt>{esc(name.replace('_', ' '))}</dt><dd>{shown}</dd>")
-            shared = graph.owner_question(self.tree, item) is None
-            blocks.append(
-                f"<article class='ds-page' data-key='{esc(item.key)}' style='--kc:{TYPE_COLOURS.get(item.type, '#556')}'>"
-                f"<h3>{tagline(item, prefix)} {status_pill(item)}"
-                + (" <span class='pill' title='A page of the whole experiment: every question rests on it'>whole "
-                   "experiment</span>" if shared else "")
-                + f"</h3><p class='ds-short'>{esc(item.short)}</p>"
+            rest = {key: entry for key, entry in value.items() if key != "id"}
+            return (" — " + "; ".join(f"{esc(key.replace('_', ' '))}: {esc(entry if isinstance(entry, str) else json.dumps(entry, ensure_ascii=False))}"
+                                      for key, entry in rest.items())) if rest else ""
+        header, _ = signing.signed_part(item.header, item.body)
+        fields = []
+        for name, value in header.items():
+            if name in ("id", "type", "title", "short") or value in (None, "", [], {}):
+                continue
+            if name == "parent":
+                shown = f"<p>{page_ref(item.project, value)}</p>"
+            elif name == "relations" and isinstance(value, dict):
+                for relation, targets in value.items():
+                    entries = [page_ref(item.project, target.get("id")) + extra(target) if isinstance(target, dict)
+                               else page_ref(item.project, target)
+                               for target in (targets if isinstance(targets, list) else [targets])]
+                    if entries:
+                        fields.append(f"<dt>{esc(relation.replace('_', ' '))}</dt><dd><p>{'<br>'.join(entries)}</p></dd>")
+                continue
+            elif isinstance(value, str) and len(value) > 40:
+                shown = render_markdown(value, context)
+            else:
+                shown = f"<p>{esc(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))}</p>"
+            fields.append(f"<dt>{esc(name.replace('_', ' '))}</dt><dd>{shown}</dd>")
+        return (f"<p class='ds-short'>{esc(item.short)}</p>"
                 + (f"<dl class='ds-fields'>{''.join(fields)}</dl>" if fields else "")
-                + (f"<div class='ds-body'>{render_markdown(item.body, context)}</div>" if item.body.strip() else "")
-                + "</article>")
-        if needed:
-            def where(other: Node) -> str:
-                owner = graph.owner_question(self.tree, other)
-                return (f" (on {owner.number or owner.label}'s page)" if owner is not None and owner is not node
-                        else " (its review)" if other.type in ("result", "conclusion")
-                        else " (not signable here: see its page)")
-            after = ("After this, the steps of this question still wait for: "
-                     + ", ".join(f"{node_link(other, prefix)}{esc(where(other))}" for other in needed) + ".")
-            after_text = ("the steps still wait for " + ", ".join(other.number or other.label for other in needed)
-                          + " (signed elsewhere)")
-        else:
-            after, after_text = "", ""
-        signs = ", ".join(f"{item.key}@{identity.version_of(item)}" for item in pages)
-        label = f"Sign this design ({len(pages)} page{'s' if len(pages) != 1 else ''})"
-        return (f"<section id='design-sign' class='kea-design not-annotatable' data-question='{esc(node.key)}' "
-                f"data-signs='{esc(signs)}' data-count='{len(pages)}' data-label='{esc(label)}' "
-                f"data-after='{esc(after_text)}'>"
-                f"<h2>Sign this question's design</h2><p class='help'>Every page below waits for your signature. Read "
-                f"them here; the button signs exactly these {len(pages)} page(s), each as shown, and marks each "
-                "signature as signed with this design. A page changed after this view waits again. Results and "
-                "conclusions are reviewed one page at a time, later. Pages of another question are signed on that "
-                "question's page. Signing one page alone: open it and Approve.</p>"
-                + "".join(blocks)
-                + (f"<p class='kea-design-after'>{after}</p>" if after else "")
-                + "<div class='kea-design-act'><p class='help'>On the site with comments (signed in), the button to sign "
-                  "is here. Or say in chat which design you sign.</p></div></section>")
+                + (f"<div class='ds-body'>{render_markdown(item.body, context)}</div>" if item.body.strip() else ""))
+
+    def signoff_href(self, question: Node, prefix: str) -> str:
+        return f"{prefix}{question.project}/signoffs/{question.id}.html"
+
+    def signoff_counts(self, question: Node) -> dict[str, tuple[int, int]]:
+        """{level: (pages that wait for a sign-off, pages in all)} of a question's sign-off page."""
+        found = graph.question_signoffs(self.tree, question)
+        return {level: (sum(graph.signoff_state(item) == "waiting" for item in items), len(items))
+                for level, items in found.items()}
+
+    def signoff_card(self, node: Node, prefix: str) -> str:
+        """On a question's page: where its sign-offs stand, per level, and the way to its sign-off page (Kea 1.39.0;
+        it replaces the design signed on the question's page itself, 1.33.2-1.38)."""
+        counts = self.signoff_counts(node) if mode.MODE != "public" else {}
+        if not counts:
+            return ""
+        keys = {level: " ".join(item.key for item in items if graph.signoff_state(item) == "waiting")
+                for level, items in graph.question_signoffs(self.tree, node).items()}
+        parts = []
+        for level, words in (("plan", "Plan"), ("interpretation", "Interpretation")):
+            waiting, total = counts[level]
+            if not total:
+                continue
+            text = f"{waiting} to sign" if waiting else "all signed"
+            parts.append(f"<span class='so-chip so-{level}{' so-open' if waiting else ''}' data-level='{level}' "
+                         f"data-keys='{esc(keys[level])}' data-total='{total}'><b>{words}</b> <span>{text}</span></span>")
+        open_ = any(waiting for waiting, _ in counts.values())
+        return (f"<div class='so-card not-annotatable{' so-card-open' if open_ else ''}'>"
+                f"<a class='so-card-go' href='{esc(self.signoff_href(node, prefix))}'>Sign-offs for "
+                f"{esc(node.number or node.label)} →</a> {' '.join(parts)}</div>")
+
+    def signoff_page(self, question: Node) -> None:
+        """<experiment>/signoffs/<question id>.html (Kea 1.39.0): everything of one question that is signed, in two
+        levels kept apart: the plan (what we will do: the question, its hypotheses, steps, premises, decisions) and
+        the interpretation (what the data shows: its results and conclusions). Signed pages are folded to one line;
+        pages that wait are open, showing every field the signature covers (and what changed, for a page signed
+        before); each has its own Approve in a column on the right, and each level one button atop the page that
+        signs exactly its open pages (feedback.js renderBoard: an Approve thread per page, or one on the question with
+        a Signs: line; the interpretation's with Level: interpretation). Nothing starts on a click."""
+        found = graph.question_signoffs(self.tree, question)
+        if not found:
+            return
+        from kea.docsite import identity
+        relative = f"{question.project}/signoffs/{question.id}.html"
+        prefix = prefix_for(relative)
+        context = self.context(question.project, prefix, question.key)
+        home = self.tree.projects.get(question.project)
+        STATE = {"signed": ("✓", "signed"), "waiting": ("●", "waits for your sign-off"),
+                 "held": ("!", "held: a page above it needs a new look"), "open": ("·", "not signed, nothing asked")}
+
+        def changed(item: Node) -> str:
+            """What changed since the page was signed: its own wording, or a page it is built on (or why it is held)."""
+            notice = propagation.notice_html(self.tree, item, prefix) if (item.upstream_changed or item.held_by) else ""
+            if signing.stale(item) and not notice:
+                old = signing.find_wording(item, [entry.get("content") for entry in signing.signatures(item)
+                                                  if entry.get("content")])
+                if old is None:
+                    diff = "<p class='help'>The wording that was signed is not in git, so the change cannot be shown.</p>"
+                else:
+                    diff = comments.text_diff_html(f"{old[0].get('title', '')}\n{old[0].get('short', '')}\n{old[1].strip()}",
+                                                   f"{item.title}\n{item.short}\n{item.body.strip()}") \
+                        or "<p class='help'>Only fields changed (see the page's History).</p>"
+                notice = ("<div class='upstream-notice not-annotatable'><b>Changed since it was signed.</b>"
+                          f"<details class='page-diff' open><summary>What changed</summary>{diff}</details></div>")
+            return notice
+
+        def signed_by(item: Node) -> str:
+            holding = [entry for entry in signing.signatures(item) if signing.holds(entry, item)]
+            if not holding:
+                return ""
+            last = holding[-1]
+            batch = signing.batch_label(last, self.tree) if last.get("batch") else ""
+            return (f"by {', '.join(dict.fromkeys(str(entry.get('by') or '?') for entry in holding))}"
+                    + (f", {esc(str(last.get('date')))}" if last.get("date") else "")
+                    + (" · in one go" if batch else ""))
+
+        def row(item: Node, level: str) -> str:
+            state = graph.signoff_state(item)
+            mark, words = STATE[state]
+            shared = graph.owner_question(self.tree, item) is None
+            detail = signed_by(item) if state == "signed" else ""
+            return (f"<details class='so-item so-{state}' data-key='{esc(item.key)}' data-level='{level}' "
+                    f"data-state='{state}' data-version='{esc(self.page_version(item))}' "
+                    f"data-sign='{esc(item.key)}@{esc(str(identity.version_of(item)))}' data-title='{esc(item.title)}'"
+                    f" style='--kc:{TYPE_COLOURS.get(item.type, '#556')}'{' open' if state == 'waiting' else ''}>"
+                    f"<summary><span class='so-mark' aria-hidden='true'>{mark}</span>"
+                    + (f"<span class='tag t-{esc(item.type)}'>{tag_inner(item)}</span>" if item.tag
+                       else f"<span class='kind-pill'>{esc(TYPE_LABELS.get(item.type, item.type))}</span>")
+                    + f"<span class='so-title'>{esc(item.title)}</span>"
+                    + (" <span class='pill' title='A page of the whole experiment: every question rests on it; signed "
+                       "once, it counts for all'>shared</span>" if shared else "")
+                    + f"<span class='so-state' title='{esc(words)}'>{esc(words)}{(' · ' + detail) if detail else ''}</span>"
+                    "</summary><div class='so-row'><div class='so-body'>" + changed(item) + self.signed_view(item, prefix, context)
+                    + f"<p class='so-open-page'><a href='{esc(node_href(item, prefix))}'>Open {esc(item.number or item.label)} as a page ↗</a></p>"
+                    f"</div><div class='so-act' data-key='{esc(item.key)}'>"
+                    + ("<p class='help'>Sign on the site with comments (signed in), or say in chat what you sign.</p>"
+                       if state == "waiting" else "") + "</div></div></details>")
+
+        LEVELS = (("plan", "Plan", "what we will do",
+                   "A signature here says: do this. The question, its hypotheses, the steps that test them and the "
+                   "premises and decisions they rest on; signed before anything runs."),
+                  ("interpretation", "Interpretation", "what the data shows",
+                   "A signature here says: this is what the data shows. The results and the conclusions drawn from "
+                   "them; signed after the run, once the plan they rest on is signed."))
+        sections = []
+        for level, title, subtitle, hint in LEVELS:
+            items = found[level]
+            signed = sum(graph.signoff_state(item) == "signed" for item in items)
+            sections.append(
+                f"<section class='so-level so-level-{level}' data-level='{level}'>"
+                f"<h2><span class='so-level-name'>{title}</span> <small>{subtitle}</small> "
+                + (f"<span class='so-count' data-signed='{signed}' data-total='{len(items)}'>{signed} of {len(items)} signed</span>"
+                   if items else "") + "</h2>"
+                f"<p class='help'>{esc(hint)}</p>"
+                + ("".join(row(item, level) for item in items) if items else
+                   f"<p class='help so-none'>{'No results or conclusions yet.' if level == 'interpretation' else 'Nothing to sign.'}</p>")
+                + "</section>")
+        body = (crumbs([(question.project, f"{prefix}{home.url}" if home else None),
+                        (question.number or question.label, node_href(question, prefix)), ("Sign-offs", None)], prefix)
+                + f"<div class='so-board not-annotatable' data-question='{esc(question.key)}' "
+                  f"data-qlabel='{esc(question.number or question.label)}' data-qtitle='{esc(question.title)}'>"
+                + "<header class='so-head'><p class='so-kicker'>Sign-offs</p>"
+                + f"<h1><a class='tag t-question' href='{esc(node_href(question, prefix))}'>{tag_inner(question)}</a> "
+                  f"{esc(question.title)}</h1>"
+                + (f"<p class='so-ask'>{esc(question.short)}</p>" if question.short else "")
+                + "<p class='help'>Everything of this question that is signed, in two levels kept apart. Signed pages "
+                  "are folded (▸ opens one); pages that wait are open, showing exactly the wording you sign. Approve one "
+                  "page at a time with its own Approve, or a whole level with its button here. Nothing starts when "
+                  "you click: Claude writes the signatures onto the pages at the next Harvest.</p>"
+                + "<div class='so-big'><div class='so-big-slot' data-level='plan'></div>"
+                  "<div class='so-big-slot' data-level='interpretation'></div></div></header>"
+                + "".join(sections) + "</div>")
+        self.write(relative, page(f"Sign-offs · {question.number or question.label}", body, prefix, question.project,
+                                  self.tree, here="Progress"))
 
     def questions_html(self, project: str, prefix: str, context: LinkContext, heading: bool = True) -> str:
         """On an experiment page: each question as a heading, its answer, and links to its conclusions (their text
@@ -913,7 +1009,7 @@ class SiteRenderer:
                          f"<div class='answer answer-summary'>{render_markdown(questions.answer(node), context)}"
                          + (f"<p class='answer-basis not-annotatable'>From {basis}</p>" if basis else "") + "</div>")
         if node.type == "question":
-            parts.append(self.design_sign_html(node, prefix, context))
+            parts.append(self.signoff_card(node, prefix))
         tabs = []
         if node.type == "experiment" and node.id == "home":
             tabs = self.experiment_tabs(node, prefix, context)
@@ -1393,7 +1489,39 @@ class SiteRenderer:
         ready = sorted((node for node in tree.nodes.values() if not node.waiting and graph.go_action(tree, node)),
                        key=order)
         waiting = signing.sign_order(tree)                # top down: the order "Approve & next" walks
-        parts.append(f"<h2>Needs your sign-off <span class='count' title='Pages still waiting for a sign-off'>{len(waiting)}</span></h2>")
+        # one row per question, its two levels apart, each leading to the question's sign-off page (Kea 1.39.0)
+        index_rows = []
+        for project in tree.projects:
+            for question in questions.questions(tree, project):
+                found = graph.question_signoffs(tree, question)
+                if not found or not any(found.values()):
+                    continue
+                cells = []
+                for level in ("plan", "interpretation"):
+                    items = found[level]
+                    open_keys = [item.key for item in items if graph.signoff_state(item) == "waiting"]
+                    if not items:
+                        cells.append("<td class='help'>—</td>")
+                    elif open_keys:
+                        cells.append(f"<td><span class='rs rs-you so-live-count' data-keys='{esc(' '.join(open_keys))}'>"
+                                     f"● {len(open_keys)} to sign</span></td>")
+                    else:
+                        cells.append("<td><span class='rs rs-done'>✓ all signed</span></td>")
+                index_rows.append(f"<tr><td class='rq'>{link(question)}"
+                                  + (f" <span class='help'>({esc(project)})</span>" if len(tree.projects) > 1 else "")
+                                  + f"</td>{''.join(cells)}<td><a href='{esc(self.signoff_href(question, prefix))}'>"
+                                  "Sign-offs →</a></td></tr>")
+        if index_rows:
+            parts.append("<h2 id='signoffs'>Sign-offs per question</h2><p class='help'>Two levels, signed apart: the "
+                         "<b>plan</b> (what we will do: the question, hypotheses, steps, premises, decisions) and the "
+                         "<b>interpretation</b> (what the data shows: results and conclusions). Each question's sign-off "
+                         "page shows everything it asks you to sign, open, with one button per level.</p>"
+                         "<div class='scroll'><table class='progress-table so-index'><thead><tr><th>Question</th>"
+                         "<th>Plan</th><th>Interpretation</th><th></th></tr></thead><tbody>" + "".join(index_rows)
+                         + "</tbody></table></div>")
+        parts.append(f"<details class='so-all'{'' if index_rows else ' open'}><summary><h2 style='display:inline'>Every page that needs your sign-off "
+                     f"<span class='count' title='Pages still waiting for a sign-off'>{len(waiting)}</span></h2>"
+                     "</summary>")
         held = sorted((node for node in tree.nodes.values() if node.held_by), key=order)
         changed_above = [node for node in waiting if node.upstream_changed]
         if held or changed_above:       # propagation.py: sign-offs that count only with what they were built on
@@ -1427,6 +1555,7 @@ class SiteRenderer:
                          "<th>Where it stands</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>")
         else:
             parts.append("<p class='help'>No page needs a sign-off.</p>")
+        parts.append("</details>")
         parts.append(f"<h2>Claude's next steps <span class='count' title='Steps that go into the plan at the next Harvest'>{len(ready)}</span></h2>")
         if ready:
             parts.append("<p class='help'>These pages are signed off (or need no sign-off), and the next step is "
@@ -1616,6 +1745,9 @@ class SiteRenderer:
         runs = self.change_pages() if mode.WITH_CHANGELOG else []
         if mode.MODE != "public":
             self.plan_pages()
+            for question in sorted((node for node in self.tree.nodes.values() if node.type == "question"),
+                                   key=lambda node: node.key):
+                self.signoff_page(question)
             self.progress_page()
         self.site_listing = self.site_pages()
         self.home_page(runs)

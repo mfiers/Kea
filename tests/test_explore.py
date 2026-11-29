@@ -127,7 +127,7 @@ def test_the_design_banner_says_each_page_can_be_signed_alone(tmp_path):
     doc = _design(tmp_path)
     tree = nodes.load_tree(doc)
     banner = SiteRenderer(tree, tmp_path / "site").design_banner(tree.nodes["p:q-a"])
-    assert "Review and sign it" in banner and "sign each page on its own" in banner and "press Approve" in banner
+    assert "Open the sign-off page" in banner and "sign each page on its own" in banner and "press Approve" in banner
 
 
 def test_the_graph_opens_the_regular_page_and_the_page_leads_back():

@@ -371,6 +371,55 @@ def question_design_parts(tree: Tree, question: Node) -> tuple[list[Node], list[
     return to_sign, needed, allowed
 
 
+PLAN_TYPES = BATCH_TYPES                        # a signature on these says "do this"
+INTERPRETATION_TYPES = ("result", "conclusion")  # a signature on these says "this is what the data shows"
+
+
+def level_of(node: Node) -> str:
+    """'plan' or 'interpretation' (Kea 1.39.0: the two levels of a sign-off, kept apart everywhere), '' for pages
+    that are never signed (figures, caveats, artefacts, the library)."""
+    return "plan" if node.type in PLAN_TYPES else "interpretation" if node.type in INTERPRETATION_TYPES else ""
+
+
+def question_signoffs(tree: Tree, question: Node) -> dict[str, list[Node]]:
+    """Every page signed on a question's sign-off page (Kea 1.39.0), signed or not, top down in the sign order:
+    - plan: the question, the pages above it up to the experiment, its hypotheses, its own steps and the premises
+      and decisions they rest on (graph.design_of), never a page of another question;
+    - interpretation: its results and conclusions (questions.evidence), never another question's.
+    Retired pages are left out. {} when pages need no sign-off (pace: free) or the page is not a live question."""
+    from kea.docsite import questions, signing
+    if not signs(tree) or question.type != "question" or question.status in GONE:
+        return {}
+    hypotheses, results, conclusions = questions.evidence(tree, question)
+    steps = [step for step in question_steps(tree, question, hypotheses)
+             if step.status not in GONE and owner_question(tree, step) is question]
+    found: dict[str, Node] = {node.key: node for node in design_of(tree, question)}
+    for step in steps:
+        found.update((node.key, node) for node in design_of(tree, step))
+    plan = [node for node in found.values() if node.type in PLAN_TYPES and node.status not in GONE
+            and owner_question(tree, node) in (question, None)]
+    interpretation = [node for node in results + conclusions if node.status not in GONE
+                      and owner_question(tree, node) in (question, None)]
+    order = {node.key: index for index, node in enumerate(signing.sign_order(tree))}
+    rank = {"experiment": 0, "premise": 1, "decision": 2, "question": 3, "hypothesis": 4, "step": 5, "result": 6,
+            "conclusion": 7}
+    ranked = lambda nodes: sorted(nodes, key=lambda node: (owner_question(tree, node) is not None,   # noqa: E731
+                                                           rank.get(node.type, 9), order.get(node.key, len(order)),
+                                                           len(node.number or ""), node.number or "", node.key))
+    return {"plan": ranked(plan), "interpretation": ranked(interpretation)}
+
+
+def signoff_state(node: Node) -> str:
+    """Where a page stands on a sign-off page: 'held' (signed, waits for a page above it), 'waiting' (Approve),
+    'signed' (a signature that holds), 'open' (not signed, nothing asked yet: a tested hypothesis under pace:
+    guided written before signing, a page of a dropped route)."""
+    if node.held_by:
+        return "held"
+    if getattr(node, "waiting", False):
+        return "waiting"
+    return "signed" if approved(node) else "open"
+
+
 def question_design(tree: Tree, question: Node) -> list[Node]:
     """The pages one "Sign this design" on a question's page signs (:func:`question_design_parts`)."""
     return question_design_parts(tree, question)[0]

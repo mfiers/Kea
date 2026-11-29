@@ -208,14 +208,15 @@ class Project:
         """Approve threads still open (they become signatures at the next harvest): page key → [{author, batch}].
         A design signed in one go (on the site or by voice) is one thread on its question whose 'Signs:' line names
         every page; each of those pages counts as approved, batch = the question's key."""
-        from kea.docsite.signing import parse_signs
+        from kea.docsite.signing import batch_level, parse_signs
         pending: dict[str, list[dict]] = {}
         for thread in self.threads():
             if "approve" not in thread.tags or thread.status in CLOSED:
                 continue
             signs = parse_signs(thread.text)
             for key in ([key for key, _ in signs] or [thread.page]):
-                pending.setdefault(key, []).append({"author": thread.author, "batch": thread.page if signs else ""})
+                pending.setdefault(key, []).append({"author": thread.author, "batch": thread.page if signs else "",
+                                                    "level": batch_level(thread.text) if signs else ""})
         return pending
 
     def approval_words(self, key: str, pending: dict | None = None) -> str:
@@ -223,8 +224,9 @@ class Project:
         entries = (self.pending_signs() if pending is None else pending).get(key, [])
         if not entries:
             return ""
-        batch = next((entry["batch"] for entry in entries if entry["batch"]), "")
-        how = f" with the design of {self.name_of(batch).split(' (')[0]} (batch)" if batch else ""
+        batched = next((entry for entry in entries if entry["batch"]), None)
+        what = "interpretation" if batched and batched.get("level") == "interpretation" else "design"
+        how = f" with the {what} of {self.name_of(batched['batch']).split(' (')[0]} (batch)" if batched else ""
         return f"approved{how}, waits for the harvest"
 
 
@@ -271,14 +273,16 @@ TOOLS = [
          "project": {"type": "string"}, "page": {"type": "string"},
          "version": {"type": "string", "description": "the version id get_page gave"},
          "confirmed": {"type": "boolean", "default": False}}, "required": ["project", "page", "version"]}},
-    {"name": "sign_question_design", "description": "Sign the whole design of ONE question in one go (PI), like "
-     "'Sign this design' on the question's page under pace: design: the experiment-level pages, the question and its "
-     "hypotheses, steps and decisions that wait, never results or conclusions (those are signed one page at a time). "
-     "Each signature is marked as signed with this design. Only when the person asks to sign this question's design. "
-     "Call with confirmed=false first: it lists the pages; read them back, and after a yes call again with "
-     "confirmed=true and the design_check it gave.",
+    {"name": "sign_question_design", "description": "Sign one level of ONE question in one go (PI), like the "
+     "buttons on the question's sign-off page. Sign-offs have two levels, kept apart: level=plan (default; what we will "
+     "do: the experiment-level pages, the question, its hypotheses, steps, premises and decisions that wait) and "
+     "level=interpretation (what the data shows: its results and conclusions that wait; only once its plan is signed). "
+     "Never both in one call. Each signature is marked as signed in one go. Only when the person asks to sign this "
+     "question's plan or interpretation. Call with confirmed=false first: it lists the pages; read them back, and "
+     "after a yes call again with confirmed=true and the design_check it gave.",
      "inputSchema": {"type": "object", "properties": {
          "project": {"type": "string"}, "page": {"type": "string", "description": "the question (Q1, its id or title)"},
+         "level": {"type": "string", "enum": ["plan", "interpretation"], "default": "plan"},
          "confirmed": {"type": "boolean", "default": False}, "design_check": {"type": "string"}},
          "required": ["project", "page"]}},
     {"name": "get_plan", "description": "The review cycle's state and its plan (the current one, or an earlier cycle's): "
@@ -540,48 +544,82 @@ class Server:
         return (f"Approved {project.name_of(node)}. It becomes a signature at the next harvest; until then it can "
                 "be withdrawn on the site.")
 
+    @staticmethod
+    def _signoff_rows(markup: str) -> list[dict]:
+        """The rows of a question's sign-off page (pages.signoff_page, Kea 1.39.0): {key, level, state, sign}."""
+        rows = []
+        for found in re.finditer(r"<details class='so-item[^']*'([^>]*)>", markup):
+            attributes = {name: html.unescape(value) for name, value in re.findall(r"data-([a-z]+)='([^']*)'", found.group(1))}
+            rows.append(attributes)
+        return rows
+
     def tool_sign_question_design(self, args: dict) -> str:
-        """The site's "Sign this design" by voice: every page of one question's design that waits, as the question's
-        published page lists them (pages.design_sign_html, pace: design), in one approve thread with a Signs: line;
-        kea sign marks each signature batch: <question> and refuses what the design may not hold."""
+        """One level of a question in one go by voice, as the question's sign-off page lists it (pages.signoff_page,
+        Kea 1.39.0; before, the design section on the question's page, pages.design_sign_html): the plan, or the
+        interpretation (Level: interpretation), in one approve thread with a Signs: line; kea sign marks each
+        signature batch: <question> and refuses what the level may not hold."""
         project, node = self.writable(args, "pi")
         if node.get("type") != "question":
-            raise ToolError(f"{project.name_of(node)} is not a question; a design is signed on its question")
-        page = project.current / "site" / str(node.get("href") or "")
-        markup = page.read_text(errors="replace") if page.is_file() else ""
-        found = re.search(r"<section id='design-sign'[^>]*>", markup)
-        if not found:
-            return (f"{project.name_of(node)} has nothing to sign as a design (all signed, or the project is not "
-                    "under pace: design). Pages can still be signed one by one.")
-        attributes = dict(re.findall(r"data-([a-z]+)='([^']*)'", found.group(0)))
-        signs = html.unescape(attributes.get("signs", ""))
+            raise ToolError(f"{project.name_of(node)} is not a question; a plan or interpretation is signed on its question")
+        level = str(args.get("level") or "plan").strip().lower()
+        if level not in ("plan", "interpretation"):
+            raise ToolError("level is plan or interpretation")
+        href = str(node.get("href") or "")
+        folder, _, name = href.rpartition("/")
+        board = project.current / "site" / folder / "signoffs" / name
+        after = ""
+        if board.is_file():
+            rows = self._signoff_rows(board.read_text(errors="replace"))
+            waiting = [row for row in rows if row.get("state") == "waiting"]
+            if level == "interpretation" and any(row.get("level") == "plan" for row in waiting):
+                plan_open = [row["key"] for row in waiting if row.get("level") == "plan"]
+                pending = project.pending_signs()
+                if not all(pending.get(key) for key in plan_open):
+                    return (f"The interpretation of {project.name_of(node)} rests on its plan, which still waits: sign the "
+                            "plan first (level=plan), or its pages one by one.")
+            signs = ", ".join(row.get("sign", "") for row in waiting if row.get("level") == level and row.get("sign"))
+            label = f"Sign the {level} of {project.name_of(node).split(' (')[0]}"
+        else:                                   # a site built before 1.39: the design section on the question's page
+            if level == "interpretation":
+                return (f"{project.name_of(node)}: this site was built before results and conclusions could be signed in "
+                        "one go; sign them one by one (sign_page).")
+            page = project.current / "site" / href
+            markup = page.read_text(errors="replace") if page.is_file() else ""
+            found = re.search(r"<section id='design-sign'[^>]*>", markup)
+            attributes = dict(re.findall(r"data-([a-z]+)='([^']*)'", found.group(0))) if found else {}
+            signs = html.unescape(attributes.get("signs", ""))
+            after = html.unescape(attributes.get("after", ""))
+            label = html.unescape(attributes.get("label", "Sign this design"))
         keys = [part.strip().partition("@")[0] for part in signs.split(",") if part.strip()]
+        if not keys:
+            return (f"{project.name_of(node)} has nothing to sign in its {level} (all signed, or nothing written yet). "
+                    "Pages can still be signed one by one.")
         check = hashlib.sha256(signs.encode()).hexdigest()[:8]
-        after = html.unescape(attributes.get("after", ""))
         if not args.get("confirmed"):
             pages = "\n".join(project.summary(key) for key in keys)
             if len(pages) > PLAN_LIMIT:
                 pages = pages[:PLAN_LIMIT] + " … (cut; open the pages for the rest)"
-            return (f"About to sign the design of {project.name_of(node)} in one go, as {self.author()}: "
+            what = ("the design: what is asked, what is predicted and how it is judged, what is run" if level == "plan"
+                    else "the interpretation: what each result found and what each conclusion draws from it")
+            return (f"About to sign the {level} of {project.name_of(node)} in one go, as {self.author()}: "
                     f"{len(keys)} pages:\n{pages}\n" + (f"Still needed after this: {after}.\n" if after else "")
-                    + "Each signature is marked as signed with this design. Give the person a short spoken summary "
-                    "of the design from these lines (what is asked, what is predicted and how it is judged, what is "
-                    "run), offer to open any page in full (get_page), and after a yes call again with "
+                    + f"Each signature is marked as signed in one go. Give the person a short spoken summary of {what} "
+                    "from these lines, offer to open any page in full (get_page), and after a yes call again with "
                     f"confirmed=true and design_check={check}.")
         if str(args.get("design_check") or "") != check:
-            raise ToolError("Not signed: the design changed since it was read back (or design_check is missing). "
+            raise ToolError("Not signed: the pages changed since they were read back (or design_check is missing). "
                             "Call again without confirmed and read the new list back.")
         pending = project.pending_signs()
         if all(any(entry["author"] == self.author() for entry in pending.get(key, [])) for key in keys):
-            return (f"The design of {project.name_of(node)} is already approved by you: {len(keys)} pages wait for the "
+            return (f"The {level} of {project.name_of(node)} is already approved by you: {len(keys)} pages wait for the "
                     "harvest, which turns them into signatures.")
-        label = html.unescape(attributes.get("label", "Sign this design"))
         self.append({"type": "create", "page": node["key"], "page_title": node.get("title", ""),
                      "page_version": node.get("version", ""), "tags": ["approve"],
                      "text": f"{label}, by voice (Kea MCP link {self.link.get('label') or self.link.get('id')})"
-                             f"\nSigns: {signs}"}, project)
-        return (f"Approved the design of {project.name_of(node)}: {len(keys)} pages. They become signatures at the "
-                "next harvest, each marked batch; until then it can be withdrawn on the site.")
+                             + ("\nLevel: interpretation" if level == "interpretation" else "") + f"\nSigns: {signs}"},
+                    project)
+        return (f"Approved the {level} of {project.name_of(node)}: {len(keys)} pages. They become signatures at the "
+                "next harvest, each marked as signed in one go; until then it can be withdrawn on the site.")
 
     def tool_comment(self, args: dict) -> str:
         project, node = self.writable(args, "reviewer")

@@ -59,12 +59,13 @@ def test_the_question_page_shows_every_page_in_full_with_the_versions_to_sign(tm
     tree = nodes.load_tree(doc)
     renderer = SiteRenderer(tree, tmp_path / "site")
     question = tree.nodes["p:q-a"]
-    html = renderer.design_sign_html(question, "../", renderer.context("p", "../", question.key))
-    signs = ", ".join(f"p:{name}@{identity.version_of(tree.nodes['p:' + name])}"
-                      for name in ("home", "p-a", "q-a", "h-a", "s-a"))
-    assert f"data-signs='{signs}'" in html and "Sign this design (5 pages)" in html
+    renderer.signoff_page(question)                 # Kea 1.39.0: on the question's sign-off page, the plan level
+    html = (tmp_path / "site/p/signoffs/q-a.html").read_text()
+    for name in ("home", "p-a", "q-a", "h-a", "s-a"):
+        assert f"data-level='plan' data-state='waiting'" in html
+        assert f"data-sign='p:{name}@{identity.version_of(tree.nodes['p:' + name])}'" in html
     assert "up in both" in html and "It will" in html                      # the hypothesis' criterion and title
-    assert "5 pages" in renderer.design_banner(question)
+    assert "plan: 5 pages" in renderer.design_banner(question) and "signoffs/q-a.html" in renderer.design_banner(question)
     _sign(doc, "experiment/home.md", "premise/p-a.md", "question/q-a.md", "hypothesis/h-a.md", "step/s-a.md")
     tree = nodes.load_tree(doc)
     assert SiteRenderer(tree, tmp_path / "site").design_banner(tree.nodes["p:q-a"]) == ""
@@ -116,8 +117,8 @@ def test_signed_text_besides_a_link_is_shown(tmp_path):
     tree = nodes.load_tree(doc)
     renderer = SiteRenderer(tree, tmp_path / "site")
     question = tree.nodes["p:q-a"]
-    html = renderer.design_sign_html(question, "../", renderer.context("p", "../", question.key))
-    assert "the batch effect is negligible" in html
+    renderer.signoff_page(question)
+    assert "the batch effect is negligible" in (tmp_path / "site/p/signoffs/q-a.html").read_text()
 
 
 def test_another_questions_step_and_decision_stay_on_its_own_page(tmp_path):
@@ -164,7 +165,7 @@ def test_kea_sign_signs_only_what_the_design_may(tmp_path, capsys):
     text = "Sign this design\nSigns: " + ", ".join(f"p:{name}@{identity.version_of(tree.nodes['p:' + name])}" for name in names)
     assert signing.apply_thread(tree, _thread(text, "p:q-a"), resolve) == 3
     out = capsys.readouterr().out
-    assert "R1: a result is reviewed one page at a time" in out and "C1: a conclusion" in out
+    assert "R1: a result is signed with its question's interpretation, never with a plan" in out and "C1: a conclusion" in out
     assert "Q2: not a page of the design of Q1" in out and "NOT SIGNED: 3 of 5" in out
     tree = nodes.load_tree(doc)
     assert signing.signatures(tree.nodes["p:q-a"])[0]["batch"] == "p:q-a"

@@ -41,7 +41,7 @@ def test_init_and_build_example_project(tmp_path):
         assert (site / page).exists(), page
     assert "Example" in (site / "index.html").read_text()
     progress = (site / "progress.html").read_text()                     # Progress in the menu bar
-    assert "Needs your sign-off" in progress and "Route of each question" in progress and "1 · Review" in progress
+    assert "needs your sign-off" in progress and "Route of each question" in progress and "1 · Review" in progress
     assert "Approve &amp; next" in progress and "Approve all" not in progress and "Start signing at the top" in progress
     assert "progress.html" in (site / "first" / "home.html").read_text()
 

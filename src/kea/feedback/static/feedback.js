@@ -488,6 +488,141 @@
     slot.replaceChildren(go, " ", status);
   }
 
+  /* A question's sign-off page (pages.signoff_page; Kea 1.39.0): two levels kept apart, the plan and the
+     interpretation. Each open page has its own Approve (an Approve thread on that page, bound to the version shown,
+     as on the page itself) and Comment; each level one button atop the page that signs exactly its open pages: an
+     Approve thread on the question with a "Signs: key@version, …" line, the interpretation's with "Level:
+     interpretation" (signing.apply_thread signs only that question's pages of that level). Before a level is signed
+     the page is fetched again: when its open pages changed since it was opened, nothing is signed. The
+     interpretation's button stays off while pages of the plan wait. Nothing starts on a click. */
+  let boardThreads = [], boardSent = new Set(), boardLoading = null;
+  window.addEventListener("kea-status", () => { try { renderBoard(); } catch (error) { /* not a sign-off page */ } });
+  async function loadBoardThreads() {
+    try { boardThreads = (await api("GET", API)).threads || []; } catch (error) { boardThreads = []; }
+  }
+  function boardLevel(text) { return /^Level:\s*interpretation\s*$/m.test(text || "") ? "interpretation" : "plan"; }
+  async function postFor(fields) {
+    const made = await sendQuiet(() => api("POST", API, { page_commit: COMMIT, quote: "", ...fields }));
+    await loadBoardThreads();
+    if (window.keaPollStatus) window.keaPollStatus();
+    renderBoard();
+    return made && made.thread;
+  }
+  function renderBoard() {
+    const board = document.querySelector(".so-board[data-question]");
+    if (!board) return;
+    if (!boardLoading) { boardLoading = loadBoardThreads().then(() => renderBoard()); return; }
+    const me = accountName || getName();
+    const live = new Set([...((window.keaStatus || {}).signing || []), ...boardSent]);
+    const question = board.dataset.question, label = board.dataset.qlabel;
+    const open = thread => ["open", "planned"].includes(thread.status) && (thread.tags || []).includes("approve");
+    const rows = [...board.querySelectorAll(".so-item[data-key]")];
+    const pagesWord = count => count + (count === 1 ? " page" : " pages");
+    const waitingOf = level => rows.filter(row => row.dataset.level === level && row.dataset.state === "waiting");
+    const openOf = level => waitingOf(level).filter(row => !live.has(row.dataset.key));
+    for (const row of rows) {
+      const slot = row.querySelector(".so-act");
+      if (!slot || row.dataset.state !== "waiting") continue;
+      const key = row.dataset.key, signed = live.has(key);
+      row.classList.toggle("so-live", signed);
+      const state = row.querySelector(".so-state");
+      if (state) { if (!state.dataset.was) state.dataset.was = state.textContent; state.textContent = signed ? "signed · waits for the Harvest" : state.dataset.was; }
+      const mark = row.querySelector(".so-mark");
+      if (mark) mark.textContent = signed ? "✓" : "●";
+      if (signed) {
+        const mine = boardThreads.filter(thread => thread.page === key && open(thread) && !isBatch(thread) && thread.author === me).slice(-1)[0];
+        slot.replaceChildren(el("span", { class: "so-ok" }, "✓ Signed · waits for the Harvest"),
+          mine ? el("button", { type: "button", title: "Take your approval of this page back (before the Harvest)",
+            onclick: async () => { await withdraw(mine, "approval taken back"); boardSent.delete(key); await loadBoardThreads(); renderBoard(); } }, "Take it back") : "");
+        continue;
+      }
+      if (readOnly) { slot.replaceChildren(el("p", { class: "fb-help" }, "You can read this site but not sign here.")); continue; }
+      if (slot.querySelector("textarea")) continue;                 // a comment being written: leave it
+      const approve = el("button", { class: "so-approve", type: "button", title: "Sign this page as shown; Claude writes the signature at the next Harvest",
+        onclick: async () => {
+          approve.disabled = true;
+          const made = await postFor({ page: key, page_title: row.dataset.title, page_version: row.dataset.version, text: "", tags: ["approve"] });
+          approve.disabled = false;
+          if (!made) return;
+          boardSent.add(key);
+          renderBoard();
+          row.open = false;
+          const next = openOf(row.dataset.level)[0];
+          if (next) { next.open = true; next.scrollIntoView({ block: "start", behavior: "smooth" }); }
+          toast("Signed " + (row.querySelector(".tag") || {}).textContent + ": Claude writes it at the next Harvest.", async () => {
+            await withdraw(made, "approval taken back"); boardSent.delete(key); await loadBoardThreads(); renderBoard(); });
+        } }, "✓ Approve");
+      const comment = el("button", { type: "button", title: "Ask or say what is wrong; the comment goes on this page", onclick: () => {
+        const field = el("textarea", { "aria-label": "Comment on " + row.dataset.title, placeholder: "Your comment on this page" });
+        const send = el("button", { class: "so-approve", type: "button", onclick: async () => {
+          const text = field.value.trim();
+          if (!text) { field.focus(); return; }
+          send.disabled = true;
+          const made = await postFor({ page: key, page_title: row.dataset.title, page_version: row.dataset.version, text, tags: [] });
+          send.disabled = false;
+          if (!made) return;
+          slot.replaceChildren();
+          renderBoard();
+          toast("Comment sent on " + (row.querySelector(".tag") || {}).textContent + ".");
+        } }, "Send");
+        const cancel = el("button", { type: "button", onclick: () => { slot.replaceChildren(); renderBoard(); } }, "Cancel");
+        slot.replaceChildren(field, send, cancel);
+        field.focus();
+      } }, "Comment");
+      slot.replaceChildren(approve, comment);
+    }
+    // the counts per level, with the approvals since the build
+    for (const section of board.querySelectorAll(".so-level[data-level]")) {
+      const count = section.querySelector(".so-count");
+      if (!count) continue;
+      const level = section.dataset.level, total = Number(count.dataset.total || 0);
+      const signed = Number(count.dataset.signed || 0) + waitingOf(level).filter(row => live.has(row.dataset.key)).length;
+      count.textContent = signed + " of " + total + " signed";
+    }
+    for (const slot of board.querySelectorAll(".so-big-slot[data-level]")) {
+      const level = slot.dataset.level, name = level === "plan" ? "plan" : "interpretation";
+      const Name = name[0].toUpperCase() + name.slice(1);
+      const waiting = waitingOf(level), left = openOf(level);
+      const batch = boardThreads.filter(thread => thread.page === question && open(thread) && isBatch(thread) && boardLevel(thread.text) === level).slice(-1)[0];
+      if (!waiting.length) { slot.replaceChildren(); continue; }
+      if (!left.length) {
+        slot.replaceChildren(el("div", { class: "so-done" }, "✓ " + Name + " signed · waits for the Harvest"),
+          batch && batch.author === me ? el("button", { class: "fb-secondary", type: "button", onclick: async () => {
+            await withdraw(batch, name + " sign-off taken back"); await loadBoardThreads(); renderBoard(); } }, "Take it back") : "");
+        continue;
+      }
+      if (readOnly) { slot.replaceChildren(); continue; }
+      const status = el("span", { class: "fb-help" });
+      const planLeft = level === "interpretation" ? openOf("plan").length : 0;
+      const go = el("button", { class: "so-go " + level, type: "button", onclick: async () => {
+        go.disabled = true; status.textContent = "";
+        const shown = left.map(row => row.dataset.sign);
+        try {        // the page again: what is open now must be what was read
+          const fresh = await fetch(location.pathname, { cache: "no-store", credentials: "same-origin" });
+          if (fresh.ok) {
+            const doc = new DOMParser().parseFromString(await fresh.text(), "text/html");
+            const now = [...doc.querySelectorAll(`.so-item[data-level='${level}'][data-state='waiting']`)].map(row => row.dataset.sign);
+            const missing = shown.filter(item => !now.includes(item));
+            if (missing.length) {
+              status.textContent = "Not signed: pages changed since you opened this page (" + missing.map(item => item.split("@")[0].split(":").pop()).join(", ") + "). Reload it and read them again.";
+              go.disabled = false;
+              return;
+            }
+          }
+        } catch (error) { /* offline: sign what is shown; kea sign binds each signature to the version seen */ }
+        const text = "Sign the " + name + " of " + label + " (" + pagesWord(shown.length) + ")\n"
+          + (level === "interpretation" ? "Level: interpretation\n" : "") + "Signs: " + shown.join(", ");
+        const made = await postFor({ page: question, page_title: board.dataset.qtitle, page_version: "", text, tags: ["approve"] });
+        go.disabled = false;
+        if (made) toast(Name + " of " + label + " signed: Claude writes the signatures at the next Harvest.", async () => {
+          await withdraw(made, name + " sign-off taken back"); await loadBoardThreads(); renderBoard(); });
+      } }, "Sign the " + name + ": " + pagesWord(left.length));
+      if (planLeft) { go.disabled = true; status.textContent = "Sign the plan first: the interpretation rests on it (" + pagesWord(planLeft) + " of the plan still open)."; }
+      else status.textContent = "Signs the " + pagesWord(left.length) + " open below, each as shown.";
+      slot.replaceChildren(go, status);
+    }
+  }
+
   /* The dock: a column of pill buttons, bottom right, under a small kea head that folds it open and shut (remembered
      across the site). Comment · Edit | Approve (pages that wait) · Revise ▸ · Drop · Propose ▸ | Next run ▸ · Manuscript ▸. The verdicts are definitive
      requests for the next plan; they stay highlighted while pending, and Confirm stays on once the page records it. */
@@ -1496,6 +1631,7 @@
     renderDock();
     renderStart();
     renderDesignSign();
+    renderBoard();
     drawHighlights();
     renderPanel();
   }
