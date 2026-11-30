@@ -150,6 +150,11 @@ def main(argv: list[str] | None = None) -> int:
     if site.is_relative_to(PROJECT_ROOT / "data") or site == PROJECT_ROOT or site in PROJECT_ROOT.parents:
         parser.error(f"refusing to build into {site}: it is the project, a parent of it, or inside data/")
     tree = load_tree(baseline=True)
+    from kea.docsite import identity
+    given = identity.add_missing(tree)           # a new page gets its permanent id here (Kea 1.41.9), not only from
+    if given:                                    # kea check --fix: without it the hub's MCP link had no version for it
+        print(f"gave {len(given)} new page(s) a permanent id (uid:; commit them)")
+        tree = load_tree(baseline=True)
     from kea.docsite.nodes import DOC, fix_numbers
     numbered = fix_numbers(tree, DOC)            # a number once shown stays (Kea 1.41.5): commit these
     if numbered:

@@ -288,3 +288,18 @@ def test_a_step_page_says_how_it_runs(tmp_path):
     token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark", projects=["demo"])
     text, _ = call(client, token, "get_page", project="demo", page="S1")
     assert "Runs: make out · Last run: 2026-11-29 10:00 ✓ finished" in text
+
+
+def test_a_page_without_a_permanent_id_has_its_version_from_the_graph(tmp_path):
+    """Bug report from trajectories, 2026-11-30: new pages without uid: had no entry in _ids.json, so get_page said
+    "Version: ?" and sign_page refused every version. Since 1.41.9 the graph carries each page's version."""
+    graph = json.loads(json.dumps(GRAPH))
+    graph["nodes"].append({"key": "x:r-new", "type": "result", "tag": "R13", "title": "New", "short": "New.",
+                           "href": "x/r-new.html", "parent": "x:q-a", "signed": False, "waiting": True, "held": False,
+                           "status": "done", "edges": [], "version": "vnewresult"})
+    the_hub, client = published(tmp_path, {"site/_graph.json": json.dumps(graph)})
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark", projects=["demo"])
+    text, _ = call(client, token, "get_page", project="demo", page="R13")
+    assert "Version: vnewresult" in text
+    text, failed = call(client, token, "sign_page", project="demo", page="R13", version="vnewresult", confirmed=True)
+    assert not failed and "Approved" in text

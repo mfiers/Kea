@@ -641,6 +641,10 @@ class Server:
     def tool_sign_page(self, args: dict) -> str:
         project, node = self.writable(args, "pi")
         version = str(args.get("version") or "").strip()
+        if not node.get("version"):
+            raise ToolError(f"Not signed: the published site gives no version for {project.name_of(node)} (built "
+                            "before Kea 1.41.9 without a permanent id); ask the project's agent to rebuild and publish, "
+                            "or sign it on the site.")
         if version != node.get("version"):
             raise ToolError(f"Not signed: {project.name_of(node)} is now at another version than the one given. "
                             "Read it again with get_page and tell the person what changed.")

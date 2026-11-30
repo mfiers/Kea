@@ -24,6 +24,8 @@ artefact). Resources, terms and references are the experiment's library: chips u
 """
 from __future__ import annotations
 
+from kea.docsite import identity  # noqa: E402
+
 from kea.docsite.nodes import REVERSE_LABELS, Node, Tree, natural
 
 ROUTE = ("experiment", "question", "hypothesis", "step", "result", "figure", "conclusion")
@@ -131,6 +133,7 @@ def graph(tree: Tree, hrefs: dict[str, str]) -> dict:
         question = node if node.type == "question" else whereami.home_question(tree, node)
         nodes.append({
             "key": node.key, "type": node.type, "tag": node.tag or "", "title": node.title, "short": node.short or "",
+            "version": identity.version_of(node),            # the MCP link signs by it (also for a page without uid)
             "href": hrefs[node.key], "project": node.project, "parent": parent, "beside": beside,
             # an experiment's short name on the graph's left bar (label:, unsigned; the folder name otherwise)
             "label": str(node.header.get("label") or "") if node.type == "experiment" else "",
