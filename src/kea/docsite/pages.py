@@ -13,7 +13,7 @@ import shutil
 from pathlib import Path
 
 from kea.config import SETTINGS
-from kea.docsite import artefacts, changes, codepages, comments, graph, history, mode, propagation, questions, runs, signing, versions
+from kea.docsite import artefacts, changes, codepages, comments, graph, history, mode, propagation, questions, review, runs, signing, versions
 from kea.docsite.nodes import PROJECT_ROOT, TYPE_LABELS, TYPE_PLURALS, Node, Tree
 from kea.docsite.nodes import natural  # noqa: E402
 from kea.docsite import whereami
@@ -795,6 +795,7 @@ class SiteRenderer:
         def changed(item: Node) -> str:
             """What changed since the page was signed: its own wording, or a page it is built on (or why it is held)."""
             notice = propagation.notice_html(self.tree, item, prefix) if (item.upstream_changed or item.held_by) else ""
+            notice += signing.asked_notice_html(self.tree, item, prefix)
             if signing.stale(item) and not notice:
                 old = signing.find_wording(item, [entry.get("content") for entry in signing.signatures(item)
                                                   if entry.get("content")])
@@ -816,7 +817,9 @@ class SiteRenderer:
             batch = signing.batch_label(last, self.tree) if last.get("batch") else ""
             return (f"by {', '.join(dict.fromkeys(str(entry.get('by') or '?') for entry in holding))}"
                     + (f", {esc(str(last.get('date')))}" if last.get("date") else "")
-                    + (" · in one go" if batch else ""))
+                    + (" · in one go" if batch else "")
+                    + (" · changed as asked since" if any(signing.state(entry, item) == "asked" for entry in holding)
+                       else ""))
 
         def row(item: Node, level: str) -> str:
             state = graph.signoff_state(item)
@@ -871,9 +874,12 @@ class SiteRenderer:
                   "are folded (▸ opens one); pages that wait are open, showing exactly the wording you sign. Approve one "
                   "page at a time with its own Approve, or a whole level with its button here. Nothing starts when "
                   "you click: Claude writes the signatures onto the pages at the next Harvest.</p>"
+                + signing.trust_switch_html(self.tree, question)
                 + "<div class='so-big'><div class='so-big-slot' data-level='plan'></div>"
                   "<div class='so-big-slot' data-level='interpretation'></div></div></header>"
-                + "".join(sections) + "</div>")
+                + "".join(sections)
+                + (review.html(self.tree, self.tree.doc_root, question, prefix) if self.tree.doc_root else "")
+                + "</div>")
         self.write(relative, page(f"Sign-offs · {question.number or question.label}", body, prefix, question.project,
                                   self.tree, here="Progress"))
 
@@ -956,10 +962,13 @@ class SiteRenderer:
             elif holding:
                 names = ", ".join(dict.fromkeys(str(item.get("by") or "?") for item in holding))
                 minor = sum(len(item.get("minor") or []) for item in holding if signing.state(item, node) == "minor")
+                asked = any(signing.state(item, node) == "asked" for item in holding)
                 batches = list(dict.fromkeys(signing.batch_label(item, self.tree) for item in holding if item.get("batch")))
                 pills += (f" <span class='pill fb-pp-ok' title='Signed off: {esc(detail)}'>✓ approved by {esc(names)}"
                           + (f" · batch: with {esc(', '.join(batches))}'s design" if batches else "")
-                          + (f" · {minor} minor edit{'s' if minor > 1 else ''} since" if minor else "") + "</span>")
+                          + (" · changed as asked since" if asked else "")
+                          + (f" · {minor} minor edit{'s' if minor > 1 else ''} since" if minor and not asked else "")
+                          + "</span>")
             else:
                 names = ", ".join(dict.fromkeys(str(item.get("by") or "?") for item in signed))
                 pills += (f" <span class='pill s-recheck' title='{esc(detail)}. Compare the versions under History; "
@@ -978,7 +987,7 @@ class SiteRenderer:
                  f"{' data-confirmed=1' if confirmed else ''}>",
                  f"<div class='kindrow not-annotatable'><span class='kind k-{esc(node.type)}'>{kind_html}</span>"
                  f"<span class='pills'>{pills}</span></div>"
-                 + propagation.notice_html(self.tree, node, prefix) +
+                 + propagation.notice_html(self.tree, node, prefix) + signing.asked_notice_html(self.tree, node, prefix) +
                  # the page as written (title, summary, text): set apart in Kea's typewriter face, indented
                  f"<div class='given'><h1><span class='node-title'>{esc(node.tag_title)}</span></h1>"
                  + ("" if repeats_body(node) else f"<div class='short'>{esc(node.short)}</div>")]
@@ -1584,6 +1593,7 @@ class SiteRenderer:
                          "<div class='scroll'><table class='progress-table so-index'><thead><tr><th>Question</th>"
                          "<th>Plan</th><th>Interpretation</th><th></th></tr></thead><tbody>" + "".join(index_rows)
                          + "</tbody></table></div>")
+            parts.append(signing.trust_switch_html(tree))          # trust mode for the whole project (Kea 1.42)
         parts.append(f"<details class='so-all'{'' if index_rows else ' open'}><summary><h2 style='display:inline'>Every page that needs your sign-off "
                      f"<span class='count' title='Pages still waiting for a sign-off'>{len(waiting)}</span></h2>"
                      "</summary>")
@@ -1695,6 +1705,7 @@ class SiteRenderer:
         parts.append(f"<h2>Sign-offs <span class='count'>{len(signed)}</span></h2>")
         if signed:
             state_text = {"current": "holds", "minor": "holds, minor edits since", "legacy": "before 1.29, unbound",
+                          "asked": "holds, changed as asked since (trust mode)",
                           "changed": "page changed since: no longer holds"}
             rows = [f"<tr><td>{link(node)}</td><td>{esc(str(item.get('by') or '?'))}</td>"
                     f"<td title='{esc(signing.describe(item, node, self.tree))}'>{state_text[signing.state(item, node)]}</td>"

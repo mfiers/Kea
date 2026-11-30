@@ -41,6 +41,8 @@ API (JSON):
     POST /api/cycle/slides          {deck}: Build slides (Kea 1.41): wakes Claude at once for that presentation's
                                     requests (no harvest, no plan; "new" for new presentations)
     POST /api/cycle/order           {deck, order: [slide ids]}: the slide sorter's order, in force at once
+    POST /api/cycle/trust           {question: page key or "" (the project), on: true|false}: trust mode (Kea 1.42),
+                                    in force at once for kea build and kea sign --asked; wakes nobody
     POST /api/steer                 {password}: the iteration password; when one is set (SITE_STEER_PASSWORD, or the
                                     hub's per-project one) the four cycle actions need it (403 {need_steer} without)
 
@@ -101,7 +103,8 @@ SLIDE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")      # a presentation's or
 # POST /api/cycle/<action> -> the cycle event it appends. The MCP link must offer each of them, or say why it is
 # site only (mcp.SITE_ACTIONS; tests/test_mcp.py checks it), so voice keeps up with the site.
 CYCLE_ACTIONS = {"harvest": "harvest-requested", "implement": "implement-requested", "cancel": "cancelled",
-                 "slides": "slides-requested", "order": "deck-order"}
+                 "slides": "slides-requested", "order": "deck-order", "trust": "trust-mode"}
+QUESTION_KEY = re.compile(r"^[A-Za-z0-9_.-]{1,64}:[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")   # a question's page key
 
 
 def slides_refusal(site_dir: Path, events_path: Path, deck: str) -> str:
@@ -408,6 +411,14 @@ def make_site_app(spec: SiteSpec) -> Starlette:
             if kind is None:
                 raise store.FeedbackError("unknown action")
             fields = {}
+            if kind == cycle.TRUST_EVENT:             # trust mode (Kea 1.42): one question, or "" for the project
+                body = await _body(request)
+                question = str(body.get("question") or "")
+                if question and not QUESTION_KEY.match(question):
+                    raise store.FeedbackError("name the question by its page key, or none for the whole project")
+                if not isinstance(body.get("on"), bool):
+                    raise store.FeedbackError("on: true or false")
+                fields = {"question": question, "on": "on" if body["on"] else "off"}
             if kind in cycle.SLIDE_EVENTS:            # presentations: the deck, and for the sorter its order
                 body = await _body(request)
                 deck = str(body.get("deck") or "")

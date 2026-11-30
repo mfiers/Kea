@@ -16,6 +16,11 @@
     kea check                         validate doc/ against doc/_schema.yaml and the graph rules without building
     kea sign --thread T | <id> … --by NAME | <id> --minor --because "…" | --adopt | --list
                                       sign-offs bound to the page's wording; minor edits that keep them
+    kea sign <id> --asked T --because "…"
+                                      Trust mode: an edit made as the signer asked in comment T keeps the signature
+    kea review <question> [--record FILE] | --list
+                                      Trust mode: the brief for an independent review of a plan changed as asked,
+                                      and the record of its problems and outcomes (doc/_reviews/)
     kea run <step> [--dry-run] | --list [<step>] | --verify
                                       run a step from a clean commit (its run: block) and record what ran
                                       (doc/_runs/: commit, code, inputs, outputs, environment, time, log)
@@ -82,6 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     if command == "sign":
         from kea.docsite import signing
         return signing.main(rest)
+    if command == "review":
+        from kea.docsite import review
+        return review.main(rest)
     if command == "run":
         from kea.docsite import runs
         return runs.main(rest)

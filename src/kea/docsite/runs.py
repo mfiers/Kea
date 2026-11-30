@@ -399,6 +399,16 @@ def refusals(tree, node, project: Path, unsigned: str, overwrite: str) -> list[s
         if unsigned_pages:
             reasons.append("its design is not signed: " + ", ".join(item.label or item.id for item in unsigned_pages)
                            + " (sign-offs first; or --unsigned \"why\" when the owner said so in chat)")
+        from kea.docsite import review
+        if tree.doc_root is not None:
+            waiting = review.unreviewed(tree, tree.doc_root, graph.design_of(tree, node))
+            if waiting:
+                owner = graph.owner_question(tree, node)
+                which = owner.number or owner.label if owner is not None else "<question>"
+                reasons.append("its design changed as the owner asked, and no independent review has read it yet: "
+                               + ", ".join(item.label or item.id for item in waiting)
+                               + f" (Trust mode: kea review {which}, give the brief to a fresh session, then kea review "
+                               f"{which} --record <file>)")
     dirty = dirty_files(project)
     if dirty:
         reasons.append("the git tree is not clean (commit the code first: the record names the commit that ran):\n  "

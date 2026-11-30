@@ -24,7 +24,7 @@ artefact). Resources, terms and references are the experiment's library: chips u
 """
 from __future__ import annotations
 
-from kea.docsite import identity  # noqa: E402
+from kea.docsite import identity, signing  # noqa: E402
 
 from kea.docsite.nodes import REVERSE_LABELS, Node, Tree, natural
 
@@ -145,6 +145,14 @@ def graph(tree: Tree, hrefs: dict[str, str]) -> dict:
                       if node.type == "hypothesis" and isinstance(node.header.get("fixed_before_results"), bool) else None),
             "analysis": str(node.header.get("analysis") or ""), "certainty": str(node.header.get("certainty") or ""),
             "held": bool(node.held_by) or not node.chain_ok or bool(node.upstream_changed),
+            # Trust mode (Kea 1.42): the question's setting, and edits made as a signer asked, not read since (MCP link)
+            # (as built, and what the files say, so the MCP link can apply the switches made on the hub since)
+            **({"trust_mode": signing.trust_mode_on(tree, node),
+                "trust_file": (bool(node.header["trust_mode"]) if "trust_mode" in node.header else None),
+                "trust_project_file": bool(tree.trust_mode)} if node.type == "question" else {}),
+            **({"asked": [{"by": str(item.get("by") or ""), "because": str(edit.get("because") or ""),
+                           "thread": str(edit.get("thread") or "")} for item, edit in signing.asked_since(node)]}
+               if signing.asked_since(node) else {}),
             "up": sorted(key for key in depends.get(node.key, ()) if hrefs.get(key)),
             "edges": [[relation, target] for relation, targets in sorted(node.relations.items())
                       for target in targets if target in tree.nodes and hrefs.get(target) and target != node.key],

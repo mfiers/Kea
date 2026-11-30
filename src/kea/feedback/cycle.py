@@ -36,11 +36,14 @@ from kea.config import FEEDBACK_DIR, PROJECT_ROOT
 from kea.feedback.store import FeedbackError, now_iso
 
 EVENT_TYPES = ("plan-updated", "harvest-requested", "implement-requested", "cancelled", "implementing", "released",
-               "slides-requested", "slides-done", "deck-order")
+               "slides-requested", "slides-done", "deck-order", "trust-mode")
 # Presentations (Kea 1.41, docsite/slides.py) live beside the cycle, never in it: "Build slides" wakes Claude at once
 # (no harvest, no plan), the slide sorter's order is kept here until the deck file records it, and comments on
 # presentation pages are taken in every state and never go into a plan.
 SLIDE_EVENTS = ("slides-requested", "slides-done", "deck-order")
+# Trust mode (Kea 1.42, docsite/signing.py): a PI switches it on or off on the site, for one question or the whole
+# project (question ""), beside the cycle: in force at once, read by kea build and kea sign --asked, wakes nobody.
+TRUST_EVENT = "trust-mode"
 PRESENTATIONS_PREFIX = "presentations"
 ANY_STATE = ("collecting", "harvest-requested", "harvested", "implement-requested", "implementing")
 LEGACY_EVENTS = ("frozen", "unfrozen")                                 # replayed, no longer written
@@ -57,6 +60,7 @@ ALLOWED = {  # event type -> states in which it may happen
     "slides-requested": ANY_STATE,
     "slides-done": ANY_STATE,
     "deck-order": ANY_STATE,
+    "trust-mode": ANY_STATE,
 }
 _lock = threading.Lock()
 
@@ -79,6 +83,7 @@ class CycleState:
     requested_from: str = ""          # state before a request (cancel returns there)
     slides_requested: dict = field(default_factory=dict)   # deck -> {at, by}: Build slides pressed, not yet done
     deck_orders: dict = field(default_factory=dict)        # deck -> [slide ids]: the latest order (sorter or Claude)
+    trust_modes: dict = field(default_factory=dict)        # question key ("" = the project) -> {on, at, by}
 
     @property
     def frozen(self) -> bool:
@@ -119,6 +124,10 @@ def fold(events: list[dict[str, Any]]) -> CycleState:
                 current.slides_requested.pop(deck, None)
             else:
                 current.deck_orders[deck] = [item for item in str(event.get("order", "")).split(",") if item]
+            continue
+        if kind == TRUST_EVENT:                          # beside the cycle too
+            current.trust_modes[str(event.get("question") or "")] = {
+                "on": str(event.get("on")).lower() in ("on", "true", "1"), "at": at, "by": event.get("by", "")}
             continue
         if kind == "plan-updated":
             current.plan_updated_at, current.plan_commit = at, event.get("commit", "")
@@ -174,6 +183,9 @@ def append(kind: str, by: str, path: Path | None = None, **fields: str) -> Cycle
             if current.state not in ALLOWED[kind]:
                 fcntl.flock(handle, fcntl.LOCK_UN)
                 raise FeedbackError(f"cannot {kind} while the site is {current.state}")
+            if kind == TRUST_EVENT and fields.get("on") not in ("on", "off"):
+                fcntl.flock(handle, fcntl.LOCK_UN)
+                raise FeedbackError("trust-mode needs on: on or off")
             if kind == "released" and not (fields.get("run") and fields.get("commit")):
                 fcntl.flock(handle, fcntl.LOCK_UN)
                 raise FeedbackError("released needs run and commit")

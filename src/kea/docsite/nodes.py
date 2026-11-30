@@ -169,6 +169,8 @@ class Tree:
     notes: list[str] = field(default_factory=list)      # warnings: links to projects without pages yet
     compromised: dict[str, list[str]] = field(default_factory=dict)   # key -> why to recheck it (graph.py)
     pace: str = "free"                                   # kea.yaml pace: design / guided / free (graph.py)
+    trust_mode: bool = False                                  # kea.yaml trust_mode: (Kea 1.42; signing.trust_mode_on)
+    trust_switches: dict = field(default_factory=dict)   # trust mode switched on the site: question key or "" -> on
     doc_root: Path | None = None                         # the doc/ folder it was loaded from (graph.apply)
     retired: dict = field(default_factory=dict)          # key -> Node: pages with retired: (propagation.py)
     runs: dict = field(default_factory=dict)             # step key -> runs, newest first (runs.py, doc/_runs/)

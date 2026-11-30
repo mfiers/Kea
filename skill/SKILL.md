@@ -135,6 +135,9 @@ support). **Never write or edit `approved:` by hand: use `kea sign`.** The owner
 - **Substantive** (anything else, including a deviation from a signed plan when a step runs): leave the page
   waiting, record why with `kea change <id> --because "what changed and why"` (the build fails on a signed page
   changed without it), say it in the run entry, and let the owner sign the new wording.
+- **Asked for, in trust mode** (Kea 1.42; see "Trust mode" below): the person who signed a plan page asked for exactly
+  this change in a comment. Record it with `kea sign <id> --asked <thread> --because "<what was changed, as asked>"`
+  instead of `kea change`: their signature is kept, marked "changed as asked", and nothing below is held.
 - **Invalidating** (the ask of a question, the prediction or criterion of a tested hypothesis, the method of a step
   that has run): not an edit. Write a new page with `supersedes: [<old id>]`, then retire the old branch:
   `kea drop <old id> --apply --because "…" --replaced-by <new id>`. A tested hypothesis whose prediction or
@@ -164,6 +167,35 @@ to clear this; never present a held branch as signed.
   hypothesis has `fixed_before_results: false` (post hoc) and the result `analysis: exploratory`.
 Signatures made before 1.29 have no `content` and count, unbound; `kea sign --adopt` binds them to today's
 wording (only on the owner's word). `kea sign --list` shows every signature and whether it holds.
+
+**Trust mode (Kea 1.42): sign the plan once, direct it with comments.** `trust_mode: true` in kea.yaml (the whole project) or
+on a question's page (that question; `trust_mode: false` there turns it off; the field is unsigned and changes no
+version) is set only on the owner's word. A PI usually switches it on the site instead (a question's sign-off page,
+or Progress for the whole project; by voice `set_trust_mode`): a cycle event that `kea build` and `kea sign --asked`
+read from the synced cycle log; the question's switch beats its page, which beats the project's switch, which beats
+kea.yaml. In trust mode:
+- When you change a signed plan page (experiment, question, premise, decision, hypothesis, step) because the person
+  who signed it asked for it in a comment, run `kea sign <id> --asked <thread> --because "…"` after committing the
+  edit. Kea keeps that person's signature, marked "changed as asked" with the comment and a diff from the wording
+  they signed, on the page, its sign-off page, Progress and the voice link; the pages built on it are not held, but
+  recheck them as always (`kea recheck --list`). The change does exactly what the comment asked: nothing more. A
+  wider change, a change nobody asked for, or one asked by someone other than the signer: `kea change`, as before.
+- Kea refuses it for results and conclusions (signed again after a change, also in trust mode), a hypothesis whose
+  test ran (a new, post hoc page), an Approve, a comment older than the signature, and a comment that is neither on
+  the page or its question nor names the page (S16, s-x). Then the page waits for a new sign-off as before.
+- **The independent review.** Nobody has read a "changed as asked" wording as signed, so before a step runs on it
+  (`kea run` refuses until then): `kea review <question>` prints a brief; give it to a fresh subagent that sees only
+  the brief (not this conversation) and is asked only for the five biggest problems; it writes them, one `## N.
+  title` section each, to the file the brief names. Add an outcome line to every problem: `Outcome: fixed — …`
+  (change the plan; a fix that changes a page again needs another review), `Outcome: caveat [[w-…]] — …` (a problem
+  that makes sense but stays, overruled or not fixable now: write the caveat page, `limits:` the page) or `Outcome:
+  wrong — …` (the reviewer misread; say why). Never drop a problem that makes sense. Then `kea review <question>
+  --record <file>` (it checks the outcomes and stamps what the review covered) and commit. The sign-off page shows
+  the review; tell the owner what it found in the reply.
+- Add no waits the owner did not ask for ("runs only after review of Q10"): a step whose plan is signed runs at
+  the next Implement. When the owner's comment removes a wait, remove it from every page that states it.
+- A fresh Approve of the page replaces the kept signature (read, no longer marked). A Revise on a page "changed as
+  asked" means it was not what was asked: put it right in the next plan.
 
 `kea check` enforces the pace. Under `pace: design`: a step in progress whose design is not signed is a problem.
 The design of a step is the step, every page above it up to the experiment, the hypotheses it and its results test

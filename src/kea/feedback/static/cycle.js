@@ -115,6 +115,37 @@
   // presentations (Kea 1.41, _assets/slides.js): Build slides and the sorter's order, with the same password dialog
   window.keaCyclePost = (action, body) => post(action, false, body);
 
+  /* Trust mode (Kea 1.42, docsite/signing.py trust_switch_html): on a question's sign-off page (that question) and on
+     Progress (the whole project). The live state comes from /api/status (cycle.trust_modes: question key, or "" for
+     the project, -> {on, at, by}); the first that says wins: the switch for the question, trust_mode: on the
+     question's page, the switch for the project, trust_mode: in kea.yaml. PIs (can_steer) get the switch; it wakes
+     nobody and counts at once for Claude's next kea sign --asked and the next build. */
+  function trustSwitches(status) {
+    const modes = (status.cycle && status.cycle.trust_modes) || {};
+    document.querySelectorAll(".so-trust").forEach(box => {
+      const question = box.dataset.question || "";
+      const projectOn = modes[""] ? !!modes[""].on : box.dataset.fileProject === "1";
+      const on = question && modes[question] ? !!modes[question].on
+        : question && box.dataset.fileQuestion !== "" && box.dataset.fileQuestion !== undefined
+          ? box.dataset.fileQuestion === "1" : projectOn;
+      const set = modes[question] ? ` (switched ${on ? "on" : "off"} by ${modes[question].by}, ${when(modes[question].at)})` : "";
+      box.classList.toggle("so-trust-on", on);
+      const state = box.querySelector(".so-trust-state");
+      state.replaceChildren(el("b", {}, `Trust mode is ${on ? "on" : "off"}`), ` for ${box.dataset.label}${set}.`);
+      const slot = box.querySelector(".so-trust-buttons");
+      if (!status.can_steer) { slot.replaceChildren(); return; }
+      const label = `Switch trust mode ${on ? "off" : "on"} for ${box.dataset.label}`;
+      const text = on ? "Changes Claude makes at your request will again need your sign-off, and the pages built on them wait."
+        : "Changes Claude makes because you asked for them in a comment keep your sign-off (marked, with the change " +
+          "shown), and nothing built on them is held. An independent review reads them before a step runs.";
+      const go = () => post("trust", false, { question, on: !on });
+      slot.replaceChildren(el("button", { class: on ? "fb-secondary" : "", onclick: () => {
+        if (window.keaConfirm) window.keaConfirm(label, text, on ? "Switch off" : "Switch on", go);
+        else if (confirm(label + "\n\n" + text)) go();
+      } }, label));
+    });
+  }
+
   function duration(seconds) {
     if (seconds < 90) return seconds + " s";
     if (seconds < 5400) return Math.round(seconds / 60) + " min";
@@ -411,6 +442,7 @@
       pill.className = "pill s-" + cycle.state;
     }
     planActions(status);
+    trustSwitches(status);
     menuCycle(status);
     progressLive(status);
     roundSteps(status);

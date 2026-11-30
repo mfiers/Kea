@@ -29,7 +29,16 @@ A signature is one entry of ``approved:`` (a list, one entry per person) in a pa
    page and the version seen, still read by ``kea sign``). :func:`sign_order` lists the pages that wait, top down
    through the tree; the site's "Approve & next" signs one and opens the next.
 
-5. Who writes a signature: never the agent by hand. ``kea sign --thread <id>`` applies a reader's Approve or
+5. Trust mode (Kea 1.42; ``trust_mode: true`` in kea.yaml for the whole project, or on a question's page for that question):
+   the owner signs a question's plan once and directs it with comments. An edit the agent makes to a plan page in
+   answer to a comment of the person who signed it keeps that person's signature, marked as such:
+   ``kea sign <id> --asked <thread> --because "…"`` adds ``asked: [{content, thread, because, date}]`` to the
+   signature (:func:`carry_asked`). State ``asked``: the signature holds, and the page shows what changed since it
+   was read and which comment asked for it; the pages built on it are not held (propagation._same), only rechecked.
+   Never for results and conclusions, never for a hypothesis whose test ran, never from someone else's comment.
+   Before a step runs on a plan with such edits, an independent review must have read them (review.py).
+
+6. Who writes a signature: never the agent by hand. ``kea sign --thread <id>`` applies a reader's Approve or
    Approve & go (the thread names the reader, the page versions they saw and the bundle); ``kea sign <id> --by
    <name> --how chat`` records the owner's word in the conversation (shown as recorded by the agent).
    ``kea check`` reports a site signature whose thread is missing from the comment log or names someone else.
@@ -53,7 +62,7 @@ import yaml
 # front-matter fields that record progress or bookkeeping, not what the page says
 # run: how a step is executed (kea run, 1.40): the record of each run says exactly what ran
 UNSIGNED_FIELDS = {"order", "confirmed", "approved", "uid", "rechecked", "link", "aliases", "status", "answer", "label",
-                   "run", "number"}
+                   "run", "number", "trust_mode"}
 # links that say what the page goes on to support: written later, by the pages that build on it
 UNSIGNED_RELATIONS = {"supports", "opposes", "answers", "shown_in", "supersedes"}
 # words that carry meaning beyond their length: a change of any of them is never minor
@@ -103,23 +112,32 @@ def signatures(node) -> list[dict]:
     return [item if isinstance(item, dict) else {"by": str(item)} for item in items]
 
 
+def asked_edits(signature: dict) -> list[dict]:
+    """The edits made as the signer asked (trust mode, Kea 1.42), oldest first."""
+    return [edit for edit in signature.get("asked") or [] if isinstance(edit, dict) and edit.get("content")]
+
+
 def valid_contents(signature: dict) -> list[str]:
-    """The wordings a signature holds for: the signed one, then each minor edit after it."""
+    """The wordings a signature holds for: the signed one, then each minor edit and each edit made as the signer
+    asked (trust mode) after it."""
     found = [str(signature["content"])] if signature.get("content") else []
-    for edit in signature.get("minor") or []:
+    for edit in list(signature.get("minor") or []) + asked_edits(signature):
         if isinstance(edit, dict) and edit.get("content"):
             found.append(str(edit["content"]))
     return found
 
 
 def state(signature: dict, node) -> str:
-    """current | minor | legacy | changed (see the module docstring)."""
+    """current | minor | asked | legacy | changed (see the module docstring). ``asked``: it holds, and the page
+    carries an edit the signer asked for in a comment but has not read as signed (trust mode)."""
     if not signature.get("content"):
         return "legacy"
     now = content(node)
-    if str(signature["content"]) == now:
-        return "current"
-    return "minor" if now in valid_contents(signature) else "changed"
+    if now not in valid_contents(signature):
+        return "changed"
+    if asked_edits(signature):
+        return "asked"
+    return "current" if str(signature["content"]) == now else "minor"
 
 
 def holds(signature: dict, node) -> bool:
@@ -186,7 +204,11 @@ def describe(signature: dict, node, tree=None) -> str:
         what = "interpretation" if signature.get("level") == "interpretation" else "design"
         parts.append(f"signed in one go with the {what} of {batch_label(signature, tree)}")
     which = state(signature, node)
-    if which == "minor":
+    if which == "asked":
+        edits = asked_edits(signature)
+        parts.append(f"{len(edits)} change(s) made as {signature.get('by') or '?'} asked since (trust mode): "
+                     + "; ".join(f"{edit.get('because') or ''} (comment {edit.get('thread') or '?'})" for edit in edits))
+    elif which == "minor":
         edits = [edit for edit in signature.get("minor") or [] if isinstance(edit, dict)]
         parts.append(f"{len(edits)} minor edit(s) since: " + "; ".join(str(edit.get("because") or "") for edit in edits))
     elif which == "legacy":
@@ -467,6 +489,155 @@ def add_signature(node, entry: dict) -> None:
     node.header["approved"] = entries
 
 
+# ------------------------------------------------------------------ Trust mode (Kea 1.42)
+
+def find_page(tree, target: str):
+    """A page from its id (s-a), key (exp:s-a) or number (S16, exp:S16); None when none or more than one match."""
+    found = tree.resolve(target, next(iter(tree.projects), ""))
+    if found is not None:
+        return found
+    project, _, name = target.rpartition(":")
+    matches = [node for node in tree.nodes.values() if name.lower() in {(node.number or "").lower(),
+                                                                         (node.label or "").lower()} - {""}
+               and (not project or node.project == project)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def trust_mode_on(tree, node) -> bool:
+    """Trust mode holds for this page. The first that says: the switch on the site for its question, ``trust_mode:``
+    on its question's page, the switch on the site for the whole project, ``trust_mode:`` in kea.yaml."""
+    from kea.docsite import graph
+    question = graph.owner_question(tree, node)
+    switches = getattr(tree, "trust_switches", None) or {}
+    if question is not None and question.key in switches:
+        return switches[question.key]
+    if question is not None and "trust_mode" in question.header:
+        return bool(question.header.get("trust_mode"))
+    if "" in switches:
+        return switches[""]
+    return bool(getattr(tree, "trust_mode", False))
+
+
+TRUST_HELP = ("In trust mode you sign a question's plan once and then direct it with comments. A change Claude makes "
+              "to a signed plan page because you asked for it in a comment keeps your sign-off, marked &ldquo;changed "
+              "as asked&rdquo; with what changed, and the pages built on it are not held. An independent review reads "
+              "such changes before a step runs. Results and conclusions are still signed after the run.")
+
+
+def trust_switch_html(tree, question=None) -> str:
+    """Trust mode on a question's sign-off page (question) or on Progress (the whole project): the state as built,
+    and what the files say without the site's switches, so cycle.js (trustSwitches) can show the live state from
+    /api/status and give PIs the switch (POST /api/cycle/trust)."""
+    from kea.docsite.render import esc
+    switches = getattr(tree, "trust_switches", None) or {}
+    on = trust_mode_on(tree, question) if question is not None else switches.get("", bool(tree.trust_mode))
+    in_file = (question.header.get("trust_mode") if question is not None and "trust_mode" in question.header else None)
+    label = (question.number or question.label) if question is not None else "the whole project"
+    return (f"<div class='so-trust{' so-trust-on' if on else ''} not-annotatable' data-question='{esc(question.key if question is not None else '')}' "
+            f"data-label='{esc(label)}' data-on='{int(bool(on))}' "
+            f"data-file-question='{'' if in_file is None else int(bool(in_file))}' "
+            f"data-file-project='{int(bool(tree.trust_mode))}'>"
+            f"<p class='so-trust-state'><b>Trust mode is {'on' if on else 'off'}</b> for {esc(label)}.</p>"
+            f"<p class='help'>{TRUST_HELP}</p><p class='so-trust-buttons'></p></div>")
+
+
+def names_page(text: str, node) -> bool:
+    """The comment names the page: its number (S16), id (s-a), key (exp:s-a) or a [[link]] to it."""
+    names = {name for name in (node.number, node.id, node.key, node.label) if name}
+    return any(re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text or "", re.I) for name in names)
+
+
+def asked_refusals(tree, node, thread, signature: dict | None) -> list[str]:
+    """Why an edit of this page cannot keep the signature as asked in this thread ([] when it can)."""
+    from kea.docsite import graph
+    reasons = []
+    if not trust_mode_on(tree, node):
+        reasons.append("Trust mode is off for this page's question (trust_mode: true on the question, or in kea.yaml): a "
+                       "change needs a new sign-off (kea change)")
+    if graph.level_of(node) != "plan":
+        reasons.append(f"a {node.type} is signed again after a change, also in trust mode")
+    if node.type == "hypothesis" and any(node.key in other.relations.get("tests", []) and other.status in graph.RUNNING
+                                         for other in tree.nodes.values()):
+        reasons.append("its test ran: a changed hypothesis is a new, post hoc hypothesis (a new page)")
+    if thread is None:
+        return reasons + ["no such comment thread"]
+    if {"approve", "go"} & set(thread.tags):
+        reasons.append("an Approve is a sign-off, not a request for a change")
+    if signature is None:
+        reasons.append(f"{thread.author} has no signature on this page that the edit lapsed: only the signer's own "
+                       "comment keeps their signature")
+    elif str(thread.created_at)[:10] < str(signature.get("date") or ""):
+        reasons.append(f"the comment ({str(thread.created_at)[:10]}) is older than the signature "
+                       f"({signature.get('date')}): it cannot have asked for a change of the signed wording")
+    question = graph.owner_question(tree, node)
+    if thread.page not in {node.key} | ({question.key} if question is not None else set()) \
+            and not names_page(thread.text, node):
+        reasons.append(f"the comment is on {thread.page} and does not name {node.number or node.label}")
+    return reasons
+
+
+def carry_asked(tree, node, thread, because: str, run: str = "", today: str = "") -> list[str]:
+    """Keep the thread author's signature over the edit they asked for (trust mode). Writes the page; returns the
+    reasons it refused ([] when done)."""
+    today = today or dt.date.today().isoformat()
+    signature = next((item for item in signatures(node) if thread is not None and item.get("by") == thread.author
+                      and state(item, node) == "changed"), None)
+    reasons = asked_refusals(tree, node, thread, signature)
+    if not reasons and find_wording(node, valid_contents(signature)) is None:
+        reasons.append("the signed wording is not in git (commit the signed page before editing it), so the change "
+                       "cannot be shown")
+    if reasons:
+        return reasons
+    edit = {"content": content(node), "thread": thread.thread_id, "because": because, "date": today,
+            **({"run": run} if run else {})}
+    entries = [{**item, "asked": list(item.get("asked") or []) + [edit]} if item is signature else item
+               for item in signatures(node)]
+    write_signatures(node.source, entries)
+    node.header["approved"] = entries
+    return []
+
+
+def asked_since(node) -> list[tuple[dict, dict]]:
+    """[(signature, edit)] for every edit made as a signer asked that still stands (state asked)."""
+    return [(item, edit) for item in signatures(node) if state(item, node) == "asked" for edit in asked_edits(item)]
+
+
+def signed_wording(node, signature: dict):
+    """(header, body) of the page as the signer read it (the signed content, or a minor edit before the first edit
+    made as asked), None when git does not have it."""
+    read = [str(signature["content"])] + [str(edit.get("content")) for edit in signature.get("minor") or []
+                                          if isinstance(edit, dict) and edit.get("content")]
+    return find_wording(node, read)
+
+
+def asked_notice_html(tree, node, prefix: str) -> str:
+    """The box on a page whose signature was kept over edits the signer asked for (trust mode): who asked, in which
+    comment, why, and a word diff from the wording they signed."""
+    from kea.docsite import comments
+    from kea.docsite.render import esc
+    kept = [item for item in signatures(node) if state(item, node) == "asked"]
+    if not kept:
+        return ""
+    parts = []
+    for item in kept:
+        who = esc(str(item.get("by") or "?"))
+        asked = "; ".join(f"{esc(str(edit.get('because') or ''))} <span class='help'>(comment "
+                          f"{esc(str(edit.get('thread') or '?'))}, {esc(str(edit.get('date') or ''))})</span>"
+                          for edit in asked_edits(item))
+        old = signed_wording(node, item)
+        if old is None:
+            diff = "<p class='help'>The signed wording is not in git, so the change cannot be shown.</p>"
+        else:
+            before = f"{old[0].get('title', '')}\n{old[0].get('short', '')}\n{old[1].strip()}"
+            after = f"{node.title}\n{node.short}\n{node.body.strip()}"
+            diff = comments.text_diff_html(before, after) or "<p class='help'>Only fields changed.</p>"
+        parts.append(f"<p>Changed as {who} asked: {asked}. {who}'s sign-off is kept (trust mode): the pages built on it "
+                     "are not held. Not what you asked? Press Revise and say what is wrong.</p>"
+                     f"<details class='page-diff'><summary>What changed since {who} signed</summary>{diff}</details>")
+    return ("<div class='upstream-notice asked-notice not-annotatable'><b>Changed as asked, not yet read.</b>"
+            + "".join(parts) + "</div>")
+
+
 # ------------------------------------------------------------------ kea sign
 
 def apply_thread(tree, thread, resolve) -> int:
@@ -556,7 +727,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--how", default="chat", choices=["chat"], help="only chat: site sign-offs come with --thread")
     parser.add_argument("--date", default="")
     parser.add_argument("--minor", action="store_true", help="the edit since the signature is minor")
-    parser.add_argument("--because", default="", help="with --minor: what changed and why it changes no meaning")
+    parser.add_argument("--because", default="", help="with --minor: what changed and why it changes no meaning; "
+                        "with --asked: what was changed as asked")
+    parser.add_argument("--asked", default="", metavar="THREAD",
+                        help="Trust mode (Kea 1.42): the edit was made as the signer asked in this comment thread; their "
+                             "signature is kept, marked as such")
     parser.add_argument("--run", default="")
     parser.add_argument("--adopt", action="store_true")
     parser.add_argument("--list", action="store_true")
@@ -566,7 +741,7 @@ def main(argv: list[str]) -> int:
     today = dt.date.today().isoformat()
 
     def resolve(item: str):
-        node = tree.resolve(item, project)
+        node = tree.resolve(item, project) or find_page(tree, item)
         if node is None:
             raise SystemExit(f"no page {item!r}")
         return node
@@ -588,6 +763,30 @@ def main(argv: list[str]) -> int:
                 count += sum(not item.get("content") for item in entries)
         print(f"bound {count} signature(s) to the wording of today")
         return 0
+
+    if args.asked:
+        if not args.because.strip():
+            parser.error("--asked needs --because: what was changed, as asked")
+        if not args.ids:
+            parser.error("--asked needs the page id(s)")
+        from kea.feedback import backend, store
+        client = backend.get()
+        if client.remote:
+            client.sync()
+        thread = next((item for item in store.threads(client.events_path) if item.thread_id == args.asked), None)
+        tree = load_tree(DOC)                    # after the sync: a trust mode switched on the site counts
+        failed = 0
+        for item in args.ids:
+            node = resolve(item)
+            reasons = carry_asked(tree, node, thread, args.because.strip(), args.run, today)
+            if reasons:
+                failed += 1
+                print(f"{node.label}: signature NOT kept; the page waits for a new sign-off (kea change):\n  "
+                      + "\n  ".join(reasons))
+            else:
+                print(f"{node.label}: changed as {thread.author} asked in {thread.thread_id}; signature kept (trust mode). "
+                      "Before a step runs on it: kea review <question>")
+        return 1 if failed else 0
 
     if args.minor:
         if not args.because.strip():

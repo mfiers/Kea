@@ -1053,12 +1053,29 @@ def recheck(tree: Tree, ledger: dict, key: str, because: str, run: str = "") -> 
                    "checked": dt.date.today().isoformat(), "because": because, **({"run": run} if run else {})}
 
 
+def trust_switches(project_root: Path) -> dict:
+    """Trust mode as switched on the site: {question key or "": on} from the project's cycle log (synced from the
+    hub by kea sync, kea watch and kea sign), {} without one."""
+    from kea.config import SETTINGS
+    from kea.feedback import cycle
+    path = project_root / SETTINGS["feedback_dir"] / "cycle.jsonl"
+    if not path.exists():
+        return {}
+    try:
+        return {key: bool(value.get("on")) for key, value in cycle.state(path).trust_modes.items()}
+    except (OSError, ValueError):
+        return {}
+
+
 def apply(tree: Tree, doc: Path, write_baseline: bool) -> None:
     """Structure checks, the baseline (when asked) and the compromised pages, all on the tree."""
     structure(tree)
     projects(tree, doc)
     from kea.config import load_settings
-    tree.pace = str(load_settings(doc.parent).get("pace") or "free")
+    settings = load_settings(doc.parent)
+    tree.pace = str(settings.get("pace") or "free")
+    tree.trust_mode = bool(settings.get("trust_mode"))            # Trust mode (Kea 1.42): signatures kept over edits asked for
+    tree.trust_switches = trust_switches(doc.parent)    # ...and switched on the site (cycle log), which wins
     from kea.docsite import propagation
     propagation.bind(tree)                  # sign-offs count only with what they were built on (Kea 1.32)
     tree.doc_root = doc

@@ -133,6 +133,29 @@ PACE_NOTE = {
               "conversation or the step is an item of the plan being implemented."}
 
 
+TRUST_NOTE = (
+    "Trust mode is on for {which} (Kea 1.42): the owner signs a question's plan once and directs it with comments. When you "
+    "change a signed plan page because the person who signed it asked for it in a comment, record it with `kea sign "
+    "<id> --asked <thread> --because \"…\"` (not `kea change`): their signature is kept, marked as changed as asked, and "
+    "nothing below is held; still recheck the pages below (`kea recheck --list`). Before `kea run` on a plan with such "
+    "edits: `kea review <question>`, give the brief to a fresh subagent that sees only the brief, add each problem's "
+    "outcome (fixed / caveat [[w-…]] / wrong — why; a problem that makes sense is fixed or becomes a caveat, never "
+    "dropped), then `kea review <question> --record <file>`. Add no waits the owner did not ask for (\"runs only after "
+    "review of …\"): a step whose plan is signed runs at the next Implement. Results and conclusions are still signed "
+    "after the run.")
+
+
+def trust_line(tree: Tree, project: str) -> str:
+    """The trust mode note for the agent when the project or any of its questions is in trust mode ('' otherwise)."""
+    from kea.docsite import signing
+    trusted = [question for question in questions.questions(tree, project) if signing.trust_mode_on(tree, question)]
+    if not trusted:
+        return ""
+    which = "the whole project" if tree.trust_mode and len(trusted) == len(questions.questions(tree, project)) \
+        else ", ".join(question.number or question.label for question in trusted)
+    return TRUST_NOTE.format(which=which)
+
+
 def pace_lines(tree: Tree, project: str, question_number: str = "") -> list[str]:
     from kea.docsite import graph
     if not graph.signs(tree):
@@ -140,7 +163,8 @@ def pace_lines(tree: Tree, project: str, question_number: str = "") -> list[str]
     found = graph.next_steps(tree, project)
     if question_number:
         found = [item for item in found if item.startswith(question_number + ":")] or found
-    return [f"- {item}" for item in found] + ["", PACE_NOTE[tree.pace]]
+    trust_mode = trust_line(tree, project)
+    return [f"- {item}" for item in found] + ["", PACE_NOTE[tree.pace]] + (["", trust_mode] if trust_mode else [])
 
 
 def question_context(tree: Tree, question: Node) -> str:
