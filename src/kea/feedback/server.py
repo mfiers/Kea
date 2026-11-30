@@ -98,6 +98,26 @@ GO_REMOVED = ("Approve & go was removed in Kea 1.31: Approve signs the page, and
 
 
 SLIDE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")      # a presentation's or a slide's id (docsite/slides.py)
+# POST /api/cycle/<action> -> the cycle event it appends. The MCP link must offer each of them, or say why it is
+# site only (mcp.SITE_ACTIONS; tests/test_mcp.py checks it), so voice keeps up with the site.
+CYCLE_ACTIONS = {"harvest": "harvest-requested", "implement": "implement-requested", "cancel": "cancelled",
+                 "slides": "slides-requested", "order": "deck-order"}
+
+
+def slides_refusal(site_dir: Path, events_path: Path, deck: str) -> str:
+    """Why Build slides has nothing to build ('' when it has): "new" needs an open request for a presentation on
+    the Presentations page; a deck must be one the site was built with (1.41.1: a Build with nothing to build
+    woke the agent at every start). Used by the site's API and the MCP link."""
+    if deck == "new":
+        waiting = [thread for thread in (store.threads(events_path) if events_path.exists() else [])
+                   if thread.page == cycle.PRESENTATIONS_PREFIX and cycle.needs_attention(thread)]
+        return "" if waiting else "say first what the new presentation is for (then it is made at once)"
+    listing = site_dir / "_presentations.json"
+    try:
+        known = {item.get("deck") for item in json.loads(listing.read_text())} if listing.exists() else None
+    except (OSError, ValueError):
+        known = None
+    return "" if known is None or deck in known else f"there is no presentation {deck!r} on this site"
 
 
 def default_salt() -> str:
@@ -378,29 +398,13 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                             samesite="lax", secure=secure(request), path=site_root(request) + "/")
         return response
 
-    def slides_refusal(deck: str) -> str:
-        """Why Build slides has nothing to build ('' when it has): "new" needs an open request for a presentation on
-        the Presentations page; a deck must be one the site was built with (1.41.1: a Build with nothing to build
-        woke the agent at every start)."""
-        if deck == "new":
-            waiting = [thread for thread in store.threads(events_path)
-                       if thread.page == cycle.PRESENTATIONS_PREFIX and cycle.needs_attention(thread)]
-            return "" if waiting else "say first what the new presentation is for (then it is made at once)"
-        listing = site_dir / "_presentations.json"
-        try:
-            known = {item.get("deck") for item in json.loads(listing.read_text())} if listing.exists() else None
-        except (OSError, ValueError):
-            known = None
-        return "" if known is None or deck in known else f"there is no presentation {deck!r} on this site"
-
     async def cycle_action(request: Request) -> Response:
         action = request.path_params["action"]
         if not may_steer(request):
             return JSONResponse({"error": "this needs the iteration password", "need_steer": True}, status_code=403)
         try:
             name = _author(request)
-            kind = {"harvest": "harvest-requested", "implement": "implement-requested",
-                    "cancel": "cancelled", "slides": "slides-requested", "order": "deck-order"}.get(action)
+            kind = CYCLE_ACTIONS.get(action)
             if kind is None:
                 raise store.FeedbackError("unknown action")
             fields = {}
@@ -411,7 +415,7 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                     raise store.FeedbackError("name the presentation (deck)")
                 fields["deck"] = deck
                 if kind == "slides-requested":
-                    nothing = slides_refusal(deck)
+                    nothing = slides_refusal(site_dir, events_path, deck)
                     if nothing:
                         raise store.FeedbackError(nothing)
                 if kind == "deck-order":

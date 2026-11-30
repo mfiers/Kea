@@ -770,7 +770,10 @@ class Renderer:
         if not self.public:
             (self.site.site / "_presentations.json").write_text(json.dumps(
                 [{"deck": deck.name, "title": deck.title, "status": deck.status, "href": deck.url,
-                  "slides": len(deck.slides)} for deck in self.decks], ensure_ascii=False))
+                  "slides": len(deck.slides), "short": deck.header.get("short") or "",
+                  "date": str(deck.header.get("date") or ""), "audience": deck.header.get("audience") or "",
+                  "list": [{"id": slide.id, "title": slide.title, "from": slide.sources} for slide in deck.slides]}
+                 for deck in self.decks], ensure_ascii=False))
 
     def index_page(self) -> None:
         from kea.docsite.render import crumbs, esc

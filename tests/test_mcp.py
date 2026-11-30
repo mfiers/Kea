@@ -206,3 +206,85 @@ def test_an_approval_answered_at_a_harvest_no_longer_counts_when_the_page_waits_
     project = mcp.Project(the_hub, "demo")
     assert not project.approved_by("Mark", "x:q-a", "v1q", pending)
     assert project.approved_by("Mark", "x:q-a", "v0q", pending)
+
+
+def test_every_site_action_and_mark_has_a_voice_counterpart_or_a_reason():
+    """The MCP link keeps up with the workflows (Kea 1.41.3): a cycle action or tag added to the site without a tool
+    (or a 'site only: why') fails here."""
+    from kea.feedback import server, tags
+    tools = {tool["name"] for tool in mcp.TOOLS}
+    wanted = {f"cycle:{name}" for name in server.CYCLE_ACTIONS} | {f"tag:{tag['name']}" for tag in tags.DEFAULT_TAGS}
+    assert wanted - set(mcp.SITE_ACTIONS) == set(), "add these to mcp.SITE_ACTIONS (a tool, or 'site only: why')"
+    for action, answer in mcp.SITE_ACTIONS.items():
+        if answer.startswith("site only:"):
+            assert len(answer) > len("site only: ") + 10, action
+            continue
+        named = [name.strip() for name in answer.split(",")]
+        assert set(named) <= tools, (action, named)
+        tag = action.removeprefix("tag:")
+        if "comment" in named:
+            assert tag in mcp.COMMENT_KINDS.values(), action
+        if "propose" in named:
+            assert tag in mcp.PROPOSE.values(), action
+    assert set(mcp.WRITE_TOOLS) <= tools
+
+
+def test_presentations_by_voice_and_comments_with_a_mark(tmp_path):
+    from kea.feedback import cycle
+    listing = [{"deck": "talk", "title": "Lab talk", "status": "draft", "href": "presentations/talk/index.html",
+                "slides": 2, "short": "", "date": "2026-12-04", "audience": "Lab",
+                "list": [{"id": "title", "title": "Lab talk", "from": []},
+                         {"id": "q-a", "title": "Does it work?", "from": ["x:q-a"]}]}]
+    the_hub, client = published(tmp_path, {"site/_presentations.json": json.dumps(listing)})
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark", projects=["demo"])
+    events = the_hub.feedback("demo") / "events.jsonl"
+    cycle_path = the_hub.feedback("demo") / "cycle.jsonl"
+    text, _ = call(client, token, "overview", project="demo")
+    assert "Presentations: Lab talk (draft, 2 slides)" in text
+    text, _ = call(client, token, "presentations", project="demo")
+    assert "Lab talk (talk; draft, 2026-12-04, Lab; 2 slides)" in text and "2. Does it work? (from Q1)" in text
+    assert not call(client, token, "add_to_presentation", project="demo", presentation="lab talk", page="P1",
+                    note="Only the headline.")[1]
+    text, failed = call(client, token, "change_slide", project="demo", presentation="talk", slide="2",
+                        text="Shorter title.")
+    assert not failed
+    assert call(client, token, "change_slide", project="demo", presentation="talk", slide="9", text="x")[1] is True
+    asked = {thread.page: thread for thread in store.threads(events)}
+    assert asked["presentations/talk"].tags == ["slide"]
+    assert asked["presentations/talk"].text.startswith("Slide from [[x:p-a]] · Data are fine\n\nOnly the headline.")
+    assert asked["presentations/talk/q-a"].tags == ["slide-change"]
+    text, _ = call(client, token, "presentations", project="demo", presentation="talk")
+    assert "Asked, not built yet" in text and "Shorter title." in text
+    # Build slides and a new presentation: read back first, then at once
+    assert "About to" in call(client, token, "build_slides", project="demo", presentation="talk")[0]
+    call(client, token, "build_slides", project="demo", presentation="talk", confirmed=True)
+    assert "talk" in cycle.state(cycle_path).slides_requested
+    assert call(client, token, "build_slides", project="demo", presentation="nope", confirmed=True)[1] is True
+    call(client, token, "new_presentation", project="demo", text="Retreat, 10 min", confirmed=True)
+    assert "new" in cycle.state(cycle_path).slides_requested
+    assert [thread.tags for thread in store.threads(events) if thread.page == "presentations"] == [["new-deck"]]
+    # the sorter's order on the hub is the order read out
+    cycle.append("deck-order", "Mark", cycle_path, deck="talk", order="q-a,title")
+    text, _ = call(client, token, "presentations", project="demo", presentation="talk")
+    assert "1. Does it work?" in text
+    # a comment with one of the site's marks; Cancel
+    assert not call(client, token, "comment", project="demo", page="Q1", text="Why this?", kind="challenge")[1]
+    assert [thread.tags for thread in store.threads(events) if thread.page == "x:q-a"] == [["challenge"]]
+    assert call(client, token, "comment", project="demo", page="Q1", text="x", kind="nonsense")[1] is True
+    assert call(client, token, "cancel_request", project="demo", confirmed=True)[1] is True     # nothing pressed
+    call(client, token, "start_harvest", project="demo", confirmed=True)
+    call(client, token, "cancel_request", project="demo", confirmed=True)
+    assert cycle.state(cycle_path).state == "collecting"
+
+
+def test_a_step_page_says_how_it_runs(tmp_path):
+    graph = json.loads(json.dumps(GRAPH))
+    graph["nodes"].append({"key": "x:s-a", "type": "step", "tag": "S1", "title": "Run it", "short": "Runs.",
+                           "href": "x/s-a.html", "parent": "x:q-a", "signed": True, "waiting": False, "held": False,
+                           "status": "done", "edges": []})
+    page = ("<html><div class='run-line not-annotatable'><b>Runs:</b> <code>make out</code> · <b>Last run:</b> "
+            "<a href='r.html'>2026-11-29 10:00</a> ✓ finished</div></html>")
+    the_hub, client = published(tmp_path, {"site/_graph.json": json.dumps(graph), "site/x/s-a.html": page})
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark", projects=["demo"])
+    text, _ = call(client, token, "get_page", project="demo", page="S1")
+    assert "Runs: make out · Last run: 2026-11-29 10:00 ✓ finished" in text

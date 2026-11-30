@@ -56,3 +56,9 @@
 - The page scripts (`src/kea/feedback/static/`) are copied into every built site and published with it; the hub's own Kea only serves the API (`src/kea/feedback/server.py`, `hub.py`, `store.py`, `cycle.py`, the publish format, `/api/status` fields).
 - A change that needs the hub (or `kea serve`) to be upgraded before a site built with it works (a new or changed endpoint, status field, event type, tag rule or publish format) is at least a MINOR release (1.31 → 1.32), never a patch. A patch must run against a hub on any patch of the same minor version: the reader's menu turns the hub version red only when MAJOR.MINOR differ.
 - In each change entry say whether the hub must be upgraded.
+
+## The MCP link keeps up with the workflows
+
+- The hub's MCP link (`src/kea/feedback/mcp.py`; voice, the Claude app) must offer every way a reader moves the work on the site. Any change to a workflow (a new or changed button, cycle action, tag, sign-off rule, page section people act on) changes the matching tool, its description and `INSTRUCTIONS` in the same release, and the change entry says "MCP: …" (or "MCP: no change").
+- `mcp.SITE_ACTIONS` maps every cycle action (`server.CYCLE_ACTIONS`) and every tag to its tool, or to "site only: why"; `tests/test_mcp.py` fails when one is missing. New workflows that are neither an action nor a tag (a new status line, a new kind of page) are checked by hand: can a person on the phone hear it (overview, get_page) and do it?
+- MCP changes run on the hub: say in the change entry that the hub must be upgraded for them.
