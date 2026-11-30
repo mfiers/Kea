@@ -844,10 +844,39 @@ def separate_lists(text: str) -> str:
     return "\n".join(output)
 
 
+def widen_list_indents(text: str) -> str:
+    """Nested lists and paragraphs inside list items written with 2 (or 3) spaces, as GitHub and most editors take
+    them, indented to the 4 spaces Python-Markdown needs (Kea 1.41.8: before, a sub-list came out flat and the items
+    after it ran together into one paragraph). Per list block, the smallest indent is one level."""
+    lines = text.split("\n")
+    output: list[str] = []
+    index, in_fence = 0, False
+    while index < len(lines):
+        line = lines[index]
+        if FENCE.match(line):
+            in_fence = not in_fence
+        if in_fence or not LIST_ITEM.match(line) or line[:1] in (" ", "\t"):
+            output.append(line)
+            index += 1
+            continue
+        end = index + 1                              # the block: items at the margin, indented and blank lines
+        while end < len(lines) and (not lines[end].strip() or lines[end][:1] in (" ", "\t") or LIST_ITEM.match(lines[end])):
+            end += 1
+        block = [item.replace("\t", "    ") for item in lines[index:end]]
+        indents = [len(item) - len(item.lstrip(" ")) for item in block if item.strip()]
+        unit = min((value for value in indents if value), default=4)
+        if unit < 4:
+            block = [(" " * ((len(item) - len(item.lstrip(" "))) // unit * 4 + (len(item) - len(item.lstrip(" "))) % unit)
+                      + item.lstrip(" ")) if item.strip() else item for item in block]
+        output += block
+        index = end
+    return "\n".join(output)
+
+
 def render_markdown(text: str, context: LinkContext) -> str:
     """Markdown to HTML with [[links]] resolved and the first use of each term linked to its page.
     Links inside `code spans` are left alone. Link rules: see node_link and tagline_items."""
-    text = heading_links(separate_lists(text), context)
+    text = heading_links(widen_list_indents(separate_lists(text)), context)
     pieces = re.split(r"(`[^`\n]*`)", text)
     linked = "".join(piece if piece.startswith("`") else LINK_PATTERN.sub(context.replace, piece) for piece in pieces)
     html_text = markdown.markdown(callouts(linked), extensions=["tables", "fenced_code", "sane_lists", "md_in_html"])
