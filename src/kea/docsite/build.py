@@ -150,6 +150,11 @@ def main(argv: list[str] | None = None) -> int:
     if site.is_relative_to(PROJECT_ROOT / "data") or site == PROJECT_ROOT or site in PROJECT_ROOT.parents:
         parser.error(f"refusing to build into {site}: it is the project, a parent of it, or inside data/")
     tree = load_tree(baseline=True)
+    from kea.docsite.nodes import DOC, fix_numbers
+    numbered = fix_numbers(tree, DOC)            # a number once shown stays (Kea 1.41.5): commit these
+    if numbered:
+        print(f"numbered {len(numbered)} page(s), written as number: in their front matter (commit them): "
+              + ", ".join(numbered[:12]) + (" …" if len(numbered) > 12 else ""))
     summary, problems = build_site(tree, site, args.mode, args.with_changelog, not args.no_pdf)
     for problem in problems:
         print(f"PROBLEM {problem}")

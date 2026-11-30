@@ -286,7 +286,8 @@ The site is a graph a reader grasps one page at a time. Keep it as small and as 
 - A page's figures (`shown_in:`, or figures under it) and data files (`from_artefact:`, artefacts under it, artefact files in `sources:`) are shown after its text (and a question's answer) under a Figures (and files) separator, with a tab per item when there are several; a conclusion or question also shows the first figure of each result behind it. In the PDF a result's figures follow its summary. To place a figure inside the text instead, put `![[f-…]]` on a line of its own.
 - An experiment page has no figures or files of its own: an artefact or figure under the experiment, or linked to it, and `sources:` or `from_artefact:` on the experiment page are problems (`kea check`); put them under the step that made them or the result that uses them. After its text the experiment page has tabs: "Questions" (one line each), "Answers so far" (each question's `answer:` with links to its conclusions, so the answer must say what the conclusions say), "About this page" (its hypotheses, steps, results and conclusions), Changes and Comments. Resources, terms and references are not listed under "About this page" on any page (Map → Resources, Terms, References has them; a resource that made a page stays in its Provenance).
 - Inline data links (`[[data:path]]`) render as a short chip with the path on hover; give the chip a name with `[[data:path|counts table]]`. A resource with `aliases:` (a dataset id) is followed by its title at its first mention in a page's prose.
-- Terms (`aliases:`) are linked automatically at their first use in each section (each `##` heading starts a new one), in prose and in table cells (not table headers), and numbered T1, T2 … in glossary order. Terms that
+- **Numbers** (Kea 1.41.5): one series per type for the whole site (Q1, Q2 … across every experiment), and a page keeps its number for good: `kea build` writes `number:` into each new page's front matter (commit it with the page) and the highest number per type into `doc/_numbers.yaml`, so a deleted page's number is never given again. Never edit or reuse `number:` by hand; a copied file's duplicate number is replaced at the next build. `number:` is not signed and not part of the page's version.
+- Terms (`aliases:`) are linked automatically at their first use in each section (each `##` heading starts a new one), in prose and in table cells (not table headers), and numbered T1, T2 … (new terms get the next number). Terms that
   name entities (genes, proteins, cell types) get `group: Genes` (etc.); the glossary lists each group after the
   key terms (titles that look like gene symbols go under Genes without it).
   `link: every` links every use of a term on a page instead of the first (genes a reader looks up anywhere);
@@ -441,8 +442,8 @@ tables; for hosting elsewhere; check `_public_report.json`; run entries may quot
   (source, images, Kea, Typst; the build says why); `--no-pdf` skips compiling it and keeps the PDF of the last full build on the site.
 
 The PDF is read on paper by people outside the review cycle. Keep review-process notes ("plan v0.4 #2", "Mark's
-comment", thread ids) out of page bodies and summaries, or confine them to one short closing section; keep
-hypothesis numbers in captions and titles current after renumbering. Look at a few rendered pages (figures, tables) after a large change to the pages.
+comment", thread ids) out of page bodies and summaries, or confine them to one short closing section; page numbers
+never change (see Numbers), so a number written in a caption or title stays right. Look at a few rendered pages (figures, tables) after a large change to the pages.
 
 ## Hosting on a Kea hub
 

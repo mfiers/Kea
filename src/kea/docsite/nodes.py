@@ -10,6 +10,7 @@ Output: a :class:`Tree` (nodes, numbering, reverse edges, problems found); nothi
 from __future__ import annotations
 
 import re
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -193,7 +194,7 @@ class Tree:
     def children(self, node: Node) -> list[Node]:
         return sorted((child for child in self.nodes.values()
                        if child.project == node.project and child.parent == node.id),
-                      key=lambda child: (child.order, child.number, child.id))
+                      key=lambda child: (child.order, natural(child.number), child.id))
 
 
 RRID_PATTERN = re.compile(r"RRID:[A-Za-z]+_[A-Za-z0-9_:.-]+")
@@ -296,7 +297,7 @@ def load_tree(doc: Path = DOC, baseline: bool = False) -> Tree:
     tree = Tree(nodes=nodes, projects=projects, schema=schema, problems=problems)
     tree.retired = retired
     tree.notes.extend(notes)
-    _number(tree)
+    _number(tree, doc)
     _validate(tree)
     from kea.docsite import identity            # permanent ids (uid:): malformed or duplicate = problem
     id_problems, id_notes = identity.problems_and_notes(tree)
@@ -309,31 +310,110 @@ def load_tree(doc: Path = DOC, baseline: bool = False) -> Tree:
     return tree
 
 
-def _number(tree: Tree) -> None:
-    """P1, Q1, … per project and type, in reading order of the tree (depth first from the home page, children
-    by `order` then id); nodes outside the tree come last."""
+NUMBERS_FILE = "_numbers.yaml"      # doc/_numbers.yaml: the highest number given per prefix, so none is given twice
+NUMBER_FIELD = re.compile(r"^([A-Z])(\d+)$")
+
+
+def _first_added(home: Node) -> float:
+    """When the experiment's home page was first committed (epoch seconds; +inf when git does not know it)."""
+    try:
+        found = subprocess.run(["git", "log", "--diff-filter=A", "--format=%at", "--", home.source.name],
+                               cwd=home.source.parent, capture_output=True, text=True, timeout=10).stdout.split()
+        return float(found[-1]) if found else float("inf")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return float("inf")
+
+
+def reading_order(tree: Tree, project: str) -> list[Node]:
+    """A project's pages depth first from its home page (children by `order` then id); the pages outside the tree
+    after them, by id; terms last, in glossary order."""
+    home = tree.projects[project]
+    found: list[Node] = []
+    stack = [home]
+    seen: set[str] = set()
+    while stack:
+        node = stack.pop()
+        if node.key in seen:
+            continue
+        seen.add(node.key)
+        found.append(node)
+        stack.extend(reversed(tree.children(node)))
+    found += sorted((node for node in tree.nodes.values() if node.project == project and node.key not in seen),
+                    key=lambda node: node.id)
+    terms = [node for node in found if node.type == "term"]
+    return [node for node in found if node.type != "term"] + sorted(terms, key=glossary_order)
+
+
+def _number(tree: Tree, doc: Path | None = None) -> None:
+    """P1, Q1, … one series per type for the whole site (Kea 1.41.5: R7 is one page, whichever experiment it is in).
+    A page keeps its number: `number:` in its front matter (written by `kea build`, see :func:`fix_numbers`; not
+    signed, not part of the page's version). A page without one gets the next number of its type after the highest
+    ever given (doc/_numbers.yaml keeps it, so a deleted page's number is not given again), in reading order, the
+    experiments in the order they were made. Retired pages keep theirs. Before 1.41.5 numbers were counted per
+    experiment at every build (so they moved when a page was added in between)."""
     prefixes = tree.schema.get("number_prefix", {})
-    for project, home in tree.projects.items():
-        reading_order: list[Node] = []
-        stack = [home]
-        seen: set[str] = set()
-        while stack:
-            node = stack.pop()
-            if node.key in seen:
-                continue
-            seen.add(node.key)
-            reading_order.append(node)
-            stack.extend(reversed(tree.children(node)))
-        reading_order += sorted((node for node in tree.nodes.values()
-                                 if node.project == project and node.key not in seen), key=lambda node: node.id)
-        terms = [node for node in reading_order if node.type == "term"]     # terms: in glossary order instead
-        reading_order = [node for node in reading_order if node.type != "term"] + sorted(terms, key=glossary_order)
-        counters: dict[str, int] = {}
-        for node in reading_order:
+    doc = doc or next((node.source.parents[2] for node in tree.projects.values()), None)
+    try:
+        given = {str(key): int(value) for key, value in
+                 (yaml.safe_load((doc / NUMBERS_FILE).read_text()) or {}).items()} if doc else {}
+    except (OSError, ValueError, AttributeError, yaml.YAMLError):
+        given = {}
+    taken: dict[str, str] = {}                     # number -> page key
+    tree.unnumbered = []
+    for node in sorted([*tree.nodes.values(), *getattr(tree, "retired", {}).values()], key=lambda item: item.key):
+        prefix = prefixes.get(node.type)
+        value = str(node.header.get("number") or "")
+        match = NUMBER_FIELD.match(value)
+        if not prefix or not value:
+            continue
+        if not match or match.group(1) != prefix:
+            tree.problems.append(f"{node.key}: number: {value} is not a {node.type} number ({prefix}1, {prefix}2 …)")
+            continue
+        if value in taken:
+            tree.notes.append(f"{node.key}: number {value} is {taken[value]}'s already; this page gets a new one "
+                              "(kea build writes it)")
+            continue
+        taken[value] = node.key
+        node.number = value
+        given[prefix] = max(given.get(prefix, 0), int(match.group(2)))
+    projects = sorted(tree.projects, key=lambda project: (_first_added(tree.projects[project]), project)) \
+        if any(not node.number and prefixes.get(node.type) for node in tree.nodes.values()) else list(tree.projects)
+    for project in projects:
+        for node in reading_order(tree, project):
             prefix = prefixes.get(node.type)
-            if prefix:
-                counters[node.type] = counters.get(node.type, 0) + 1
-                node.number = f"{prefix}{counters[node.type]}"
+            if prefix and not node.number:
+                given[prefix] = given.get(prefix, 0) + 1
+                node.number = f"{prefix}{given[prefix]}"
+                tree.unnumbered.append(node)
+    tree.numbers_given = given
+
+
+def fix_numbers(tree: Tree, doc: Path) -> list[str]:
+    """Write `number:` into every page that has none yet (after its id: line) and the highest numbers into
+    doc/_numbers.yaml; returns what it numbered. Called by `kea build`, so a number, once shown, stays."""
+    done = []
+    for node in getattr(tree, "unnumbered", []):
+        text = node.source.read_text(encoding="utf-8")
+        if not text.startswith("---"):
+            continue
+        head, separator, rest = text[3:].partition("\n---")
+        lines = head.split("\n")
+        at = next((index for index, line in enumerate(lines) if line.startswith("id:")), 0)
+        lines.insert(at + 1, f"number: {node.number}")
+        node.source.write_text("---" + "\n".join(lines) + separator + rest, encoding="utf-8")
+        node.header["number"] = node.number
+        done.append(f"{node.number} {node.key}")
+    target = doc / NUMBERS_FILE
+    wanted = {key: getattr(tree, "numbers_given", {})[key] for key in sorted(getattr(tree, "numbers_given", {}))}
+    try:
+        current = yaml.safe_load(target.read_text()) if target.exists() else None
+    except (OSError, yaml.YAMLError):
+        current = None
+    if wanted and current != wanted:
+        target.write_text("# The highest number given per type (kea build): a number is never given twice, not even "
+                          "after its page is deleted.\n" + yaml.safe_dump(wanted, sort_keys=True), encoding="utf-8")
+    tree.unnumbered = []
+    return done
 
 
 GENE_SYMBOL = re.compile(r"[A-Z][A-Z0-9]*\d[A-Z0-9-]*|[A-Z][a-z0-9]*\d[a-z0-9]*")   # S100A8, CD74, Trem2

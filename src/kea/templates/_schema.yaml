@@ -7,7 +7,7 @@
 # An experiment's home page may carry label: (one short word, shown on the graph's left bar instead of the folder name;
 # not signed, so changing it holds nothing). Renaming the folder instead would change every page's key.
 
-number_prefix:          # numbering per project, in order of `order:` then file name
+number_prefix:          # one series per type for the whole site; a page keeps its number (number:, written by kea build; Kea 1.41.5)
   premise: P
   question: Q
   hypothesis: H

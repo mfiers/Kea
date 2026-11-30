@@ -53,7 +53,7 @@ import yaml
 # front-matter fields that record progress or bookkeeping, not what the page says
 # run: how a step is executed (kea run, 1.40): the record of each run says exactly what ran
 UNSIGNED_FIELDS = {"order", "confirmed", "approved", "uid", "rechecked", "link", "aliases", "status", "answer", "label",
-                   "run"}
+                   "run", "number"}
 # links that say what the page goes on to support: written later, by the pages that build on it
 UNSIGNED_RELATIONS = {"supports", "opposes", "answers", "shown_in", "supersedes"}
 # words that carry meaning beyond their length: a change of any of them is never minor

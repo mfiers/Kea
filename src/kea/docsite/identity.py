@@ -71,7 +71,7 @@ def add_missing(tree) -> list[Path]:
     return changed
 
 
-VOLATILE = ("order",)            # front-matter fields that do not change what a page says
+VOLATILE = ("order", "number")  # front-matter fields that do not change what a page says (number: Kea 1.41.5)
 
 
 def canonical(node) -> str:
