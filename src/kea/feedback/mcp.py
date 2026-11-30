@@ -207,17 +207,26 @@ class Project:
     def pending_signs(self) -> dict[str, list[dict]]:
         """Approve threads still open (they become signatures at the next harvest): page key → [{author, batch}].
         A design signed in one go (on the site or by voice) is one thread on its question whose 'Signs:' line names
-        every page; each of those pages counts as approved, batch = the question's key."""
+        every page; each of those pages counts as approved, batch = the question's key, version = the version approved.
+        The same threads as the harvest applies (cycle.sign_requests): an Approve the agent has answered ("Signed off
+        in …") is a signature already, never still pending (1.41.2: counting answered threads made sign_question_design
+        say "already approved" to a page that waited again, so the new approval was never posted)."""
         from kea.docsite.signing import batch_level, parse_signs
         pending: dict[str, list[dict]] = {}
-        for thread in self.threads():
-            if "approve" not in thread.tags or thread.status in CLOSED:
-                continue
+        for thread in cycle.sign_requests(self.threads()):
             signs = parse_signs(thread.text)
-            for key in ([key for key, _ in signs] or [thread.page]):
+            for key, version in (signs or [(thread.page, thread.page_version)]):
                 pending.setdefault(key, []).append({"author": thread.author, "batch": thread.page if signs else "",
-                                                    "level": batch_level(thread.text) if signs else ""})
+                                                    "level": batch_level(thread.text) if signs else "",
+                                                    "version": version or ""})
         return pending
+
+    def approved_by(self, author: str, key: str, version: str, pending: dict | None = None) -> bool:
+        """This person's approval of this version of the page waits for the harvest (an approval of an earlier
+        version does not count: the page changed since, so it is approved again)."""
+        entries = (self.pending_signs() if pending is None else pending).get(key, [])
+        return any(entry["author"] == author and (not version or not entry["version"] or entry["version"] == version)
+                   for entry in entries)
 
     def approval_words(self, key: str, pending: dict | None = None) -> str:
         """'approved, waits for the harvest', 'approved with the design of Q5 (batch), …', or ''."""
@@ -392,7 +401,8 @@ class Server:
             f"\n- {project.name_of(node)}" + (f" — {project.approval_words(node['key'], pending)}" if node["key"] in pending else "")
             for node in waiting) or " none"))
         if held:
-            out.append("Held: " + "; ".join(project.name_of(node) for node in held))
+            out.append("Held: " + "; ".join(project.name_of(node) + (f" — {project.approval_words(node['key'], pending)}"
+                                                                     if node["key"] in pending else "") for node in held))
         counts: dict[str, int] = {}
         for node in nodes:
             counts[node.get("type", "?")] = counts.get(node.get("type", "?"), 0) + 1
@@ -531,8 +541,7 @@ class Server:
                             "Read it again with get_page and tell the person what changed.")
         if node.get("signed") and not node.get("waiting"):
             return f"{project.name_of(node)} is already signed; nothing to do."
-        mine = [entry for entry in project.pending_signs().get(node["key"], []) if entry["author"] == self.author()]
-        if mine:
+        if project.approved_by(self.author(), node["key"], version):
             return f"{project.name_of(node)}: your approval is already in; it becomes a signature at the next harvest."
         if not args.get("confirmed"):
             return (f"About to sign {project.name_of(node)}, as {self.author()}. Summary: {node.get('short', '')} "
@@ -590,7 +599,8 @@ class Server:
             signs = html.unescape(attributes.get("signs", ""))
             after = html.unescape(attributes.get("after", ""))
             label = html.unescape(attributes.get("label", "Sign this design"))
-        keys = [part.strip().partition("@")[0] for part in signs.split(",") if part.strip()]
+        listed = [part.strip().partition("@")[::2] for part in signs.split(",") if part.strip()]
+        keys = [key for key, _ in listed]
         if not keys:
             return (f"{project.name_of(node)} has nothing to sign in its {level} (all signed, or nothing written yet). "
                     "Pages can still be signed one by one.")
@@ -610,7 +620,7 @@ class Server:
             raise ToolError("Not signed: the pages changed since they were read back (or design_check is missing). "
                             "Call again without confirmed and read the new list back.")
         pending = project.pending_signs()
-        if all(any(entry["author"] == self.author() for entry in pending.get(key, [])) for key in keys):
+        if all(project.approved_by(self.author(), key, version, pending) for key, version in listed):
             return (f"The {level} of {project.name_of(node)} is already approved by you: {len(keys)} pages wait for the "
                     "harvest, which turns them into signatures.")
         self.append({"type": "create", "page": node["key"], "page_title": node.get("title", ""),

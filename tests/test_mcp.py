@@ -179,3 +179,30 @@ def test_a_design_signed_in_one_go_shows_on_every_page_it_signs(tmp_path):
     assert "already in" in text
     text, _ = call(client, token, "sign_question_design", project="demo", page="Q1", confirmed=True, design_check=check)
     assert "already approved" in text and len(store.threads(events)) == 1
+
+
+def test_an_approval_answered_at_a_harvest_no_longer_counts_when_the_page_waits_again(tmp_path):
+    """Bug report from trajectories, 2026-11-30: a batch approval of Q3's design was applied at an earlier harvest
+    (Claude answered it: "Signed off in …"); the pages then changed and waited again, but the old thread still counted
+    as pending, so sign_question_design said "already approved" and posted nothing, and the harvest signed nothing."""
+    the_hub, client = published(tmp_path)
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark", projects=["demo"])
+    events = the_hub.feedback("demo") / "events.jsonl"
+    text, _ = call(client, token, "sign_question_design", project="demo", page="Q1")
+    check = text.split("design_check=")[1].rstrip(".")
+    call(client, token, "sign_question_design", project="demo", page="Q1", confirmed=True, design_check=check)
+    [first] = store.threads(events)
+    store.append_event({"type": "reply", "thread_id": first.thread_id, "author": "claude", "text": "Signed off in abc"},
+                       events)
+    store.append_event({"type": "status", "thread_id": first.thread_id, "author": "claude", "status": "answered"},
+                       events)
+    text, _ = call(client, token, "get_page", project="demo", page="Q1")
+    assert "waits for a sign-off" in text and "approved with" not in text
+    text, failed = call(client, token, "sign_question_design", project="demo", page="Q1", confirmed=True,
+                        design_check=check)
+    assert not failed and "Approved the plan" in text and len(store.threads(events)) == 2
+    # an open approval of an earlier version does not count for the version read now
+    pending = {"x:q-a": [{"author": "Mark", "batch": "", "level": "", "version": "v0q"}]}
+    project = mcp.Project(the_hub, "demo")
+    assert not project.approved_by("Mark", "x:q-a", "v1q", pending)
+    assert project.approved_by("Mark", "x:q-a", "v0q", pending)
