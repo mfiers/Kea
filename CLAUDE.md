@@ -44,6 +44,7 @@
   script from the saved table.
 - Every number on a page comes from a file named in `sources:` or an artefact page.
 - Minimal graph (skill: "A minimal graph"): anything that can be a page is a page (limits as caveats, assumptions as premises, choices as decisions); one idea per page, a question asks one thing; titles one line, texts as short as the idea allows; precise, never wordy. `kea build` notes breaches.
+- Written for a biologist (skill: "Written for a biologist"; Kea 1.41.7): a page reads alone for a biologist who knows the field but not the project: open with the question and why, then what was done (full sentences, verbs), found and means; a link points but never replaces saying what a measure or method is; no review words ("as signed", "option (a)", "Draft.", thread ids) and no code names (`X_scVI`) in the prose; every abbreviation spelled out and every number read (unit, n, what 1 means); prefer a figure. Concise means no wasted words, not notebook shorthand.
 - Scientific language (skill: "Scientific language"): verbs no stronger than the design (association, not
   cause), effect sizes with uncertainty and n of the replicate unit, nulls stated as nulls, post hoc labelled, literature kept
   apart from our data, no hype or empty hedges.

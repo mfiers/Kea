@@ -256,9 +256,24 @@ a project does not change when Kea does. Check the newest tag with `git ls-remot
 The site is a graph a reader grasps one page at a time. Keep it as small and as sharp as the analysis allows.
 - **Anything that can be a page is a page.** A limit is a caveat page (`limits:`), not a sentence in a result or conclusion; an assumption is a premise; a choice of method is a decision; a defined word is a term; a dataset or tool is a resource; a follow-up is a question. Link to it; do not restate it.
 - **One idea per page.** A question asks one thing: no numbered parts, no "…, and how …". A question with parts becomes one question page per part (sub-questions under it, or siblings). A result reports one observation, a conclusion draws one inference, a caveat names one limit.
-- **As short as the idea allows.** Title: one line that names the one thing (at most ~16 words). Summary line: one sentence. Text: only what is needed to grasp this page; what other pages say is a link. Rough ceilings in words of prose: question, hypothesis, premise, caveat, term 90; decision, conclusion 130; result 200; step, experiment 250 (tables, code and figures do not count). A page over its ceiling is usually two pages.
-- **Precise, not wordy.** Concrete nouns and measured quantities; the same word for the same thing; no preamble, no repetition, no filler ("in order to", "it should be noted that", "a number of").
+- **As short as the idea allows, and no shorter.** Title: one line that names the one thing (at most ~16 words). Summary line: one sentence. Text: what a reader needs to grasp this page without clicking (see Written for a biologist); what other pages say in full is a link. Rough ceilings in words of prose: question, hypothesis, premise, caveat, term 140; decision 200; conclusion 220; result 320; step, experiment 380 (tables, code and figures do not count). A page over its ceiling is usually two pages.
+- **Precise, not wordy, and not telegraphic.** Concrete nouns and measured quantities; the same word for the same thing; no preamble, no repetition, no filler ("in order to", "it should be noted that", "a number of"). But full sentences with verbs: concise means no wasted words, never notebook shorthand.
 - `kea build` notes each breach (title or text too long, a question that asks more than one thing, a limit named in the text that no caveat page holds). Fix them when you next touch the page; restructuring a signed page (splitting, moving text to a new page) goes through the plan like any other change.
+
+## Written for a biologist (Kea 1.41.7)
+
+The reader is a biologist who knows the field but not this project, its code or its review. Mark, 30 November 2026, on a result that opened "Exact 100 nearest other-donor neighbours in X_scVI among 267,211 nuclei with a stage, by option (a) of S1 … Measure of D8, 1,000 donor bootstraps": "write more for a lay audience - biologist focussed". Test every page alone: could a neuroscientist who has never seen the project understand it without clicking? If not, add the missing sentence.
+- **Open with the question and why**, in one plain sentence, then what was done, with verbs ("We asked whether …; for each nucleus we found …"), then what was found, then what it means (no stronger than the design).
+- **A link points; it does not replace the words.** Never "Measure of [[d-x]]", "Null of [[d-y]]", "option (a) of [[s-z]]": say what the measure, null or step is ("the share of neighbours at the same stage, divided by the share expected by chance") and link it for the detail. On the site a link shows as a code (D8), which says nothing to a reader.
+- **No review words in the science**: no "as signed", "option (a)", "Draft.", "for sign-off", "clean slate", "the round before", thread ids, plan items. Who decided what, and when, belongs in the plan, the replies and the change entry. A conclusion's certainty and status are fields, not a "Draft." in its text.
+- **Words, not code names**: "the integrated expression space (scVI)", not `X_scVI`; "the DAM score (genes of disease-associated microglia, as defined by Mancuso and colleagues)", not `score_mancuso_DAM`. Give a code once in parentheses when the reader needs it to find the data.
+- **Spell out every abbreviation and name every gene set, tool and dataset** at its first use on each page (a term page links it, but the page still reads without the click).
+- **Every number says what it is**: unit, the n and replicate unit it is over, and for a ratio, index or p-value what 1 (or 0.5) means and which direction is "more". Explain odd numbers where they occur (an interval that collapses, p = 1.00).
+- **No private meanings for everyday words** ("cells" for strata, "pool", "stored", "the null"); if a word must carry one, define it on the page.
+- **Title, summary and text make the same claim**: re-read the title after writing the text.
+- **Explain the central idea in plain words** on the experiment page and the term page that defines it: what is measured, why that measure can mean something, and what it cannot.
+- **Prefer a figure**: a result a biologist must believe gets a figure; make plots freely (exploratory ones marked exploratory).
+- `kea build` notes review words in the text, a method said only by a link, and three or more code names in a page's prose.
 
 ## Writing pages
 

@@ -47,3 +47,4 @@ def test_numbers_run_on_across_experiments_and_stay(tmp_path):
     _page(doc, "p/question/q-c.md", "id: q-c\ntype: question\nnumber: R9\ntitle: Wrong\nshort: Asks.\nparent: home\n"
           "status: open")
     assert any("R9 is not a question number" in problem for problem in nodes.load_tree(doc).problems)
+

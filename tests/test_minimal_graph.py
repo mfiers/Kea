@@ -24,7 +24,7 @@ def test_long_titles_and_texts_are_noted_and_prose_only_is_counted():
     assert any("title has 17 words" in note for note in notes_for("result", " ".join(["word"] * 17)))
     table = "| a | b |\n|---|---|\n" + "| x y z | u v w |\n" * 50
     assert notes_for("question", "Does it go up?", table + "```\n" + "code " * 200 + "\n```\nShort text.") == []
-    assert any("text has 100 words" in note for note in notes_for("question", "Does it go up?", "word " * 100))
+    assert any("text has 150 words" in note for note in notes_for("question", "Does it go up?", "word " * 150))
     assert nodes.prose_words("See [[c-x|the conclusion]] and [[r-y]].") == 5
 
 

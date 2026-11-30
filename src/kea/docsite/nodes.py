@@ -457,6 +457,7 @@ def _validate(tree: Tree) -> None:
     for node in tree.nodes.values():
         where = node.source.relative_to(DOC) if node.source.is_relative_to(DOC) else node.source
         _minimal_graph_notes(tree, where, node, limited)
+        _readability_notes(tree, where, node)
         if node.type not in TYPE_LABELS:
             tree.problems.append(f"{where}: unknown type {node.type!r}" + (
                 " (a dataset is a resource with kind: dataset)" if node.type == "dataset" else ""))
@@ -620,8 +621,9 @@ KIND_WITH_DIGIT = re.compile(r"\b(?:[Pp]remise|[Qq]uestion|[Hh]ypothesis|[Ss]tep
 # A minimal graph (skill: "A minimal graph"): one idea per page, short pages, limits as caveat pages. Notes, not
 # problems: the build names the page and what to split or move; the words are the reader's prose (no code, tables,
 # headings, link markup or front matter).
-BODY_WORDS = {"question": 90, "hypothesis": 90, "premise": 90, "caveat": 90, "term": 90, "decision": 130,
-              "conclusion": 130, "result": 200, "step": 250, "experiment": 250}
+# Raised in Kea 1.41.7 (Mark: "write more for a lay audience - biologist focussed"): a page explains in full sentences
+BODY_WORDS = {"question": 140, "hypothesis": 140, "premise": 140, "caveat": 140, "term": 140, "decision": 200,
+              "conclusion": 220, "result": 320, "step": 380, "experiment": 380}
 TITLE_WORDS = 16
 # a question that asks two things: "…, and how …", "… and whether …", or two question marks
 SECOND_ASK = re.compile(r"(?:,|;)\s+(?:and|or)\s+(?:how|what|whether|which|why|when|where|who|does|do|is|are|can)\b|"
@@ -633,6 +635,35 @@ LIMIT_WORDS = re.compile(r"\b(?:limitations?|caveats?|a weakness|cannot be ruled
 # an experiment's text stating how far it got: belongs in answer: (Kea 1.32.2)
 PROGRESS_WORDS = re.compile(r"\(written \d{4}-\d\d-\d\d, v\d[^)]*\)|\bNothing (?:has|have) been \w+(?: or \w+)? yet\b|"
                             r"(?:^|\. )So far\b", re.I | re.M)
+
+
+# Written for a biologist (skill: "Written for a biologist", Kea 1.41.7): the review's words stay out of the science, a
+# link points to a method but does not replace saying what it is, and code names are written in words.
+WORKFLOW_WORDS = re.compile(r"\bas (?:corrected and )?signed\b|\boption \(?[a-z]\)?(?= of\b| as\b|,|\))|\bclean slate\b|"
+                            r"\bt20\d\d_\d\d_\d\d_[0-9a-f]{6}\b|^\s*Draft\.|\bfor sign-off\b|\bthe round before\b|"
+                            r"\bplan item \d|\bcycle \d+, item\b", re.I | re.M)
+LINK_AS_NOUN = re.compile(r"\b(?:measure|null|method|test|model|definition|criterion|rule|option|threshold|approach|"
+                          r"filter|score|index|procedure|design|correction) (?:of|in|from) \[\[", re.I)
+PROSE_TYPES = ("question", "hypothesis", "result", "conclusion", "caveat", "premise", "experiment", "decision")
+
+
+def _readability_notes(tree: Tree, where, node: Node) -> None:
+    """Notes where a page's prose is written for the review rather than for a biologist reading it."""
+    if node.type not in PROSE_TYPES:
+        return
+    prose = re.sub(r"```.*?```", " ", node.title + "\n" + node.short + "\n" + node.body, flags=re.S)
+    found = sorted({match.group(0).strip() for match in WORKFLOW_WORDS.finditer(_without_code(prose))})
+    if found:
+        tree.notes.append(f"{where}: review words in the text ({', '.join(repr(item) for item in found[:3])}): say what "
+                          "the science is; who signed what, options, drafts and threads belong in the plan and replies")
+    linked = LINK_AS_NOUN.findall(prose)
+    if linked:
+        tree.notes.append(f"{where}: says what a method is only by a link ({linked[0]!r}…): say it in words (what was "
+                          "measured, against what); the link is a pointer for who wants the detail")
+    codes = re.findall(r"`[^`\n]+`", prose)
+    if node.type != "experiment" and len(codes) >= 3:
+        tree.notes.append(f"{where}: {len(codes)} code names in the text ({', '.join(codes[:3])}): write them in words "
+                          "(the integrated expression space, not `X_scVI`), giving a code once in parentheses if needed")
 
 
 def prose_words(text: str) -> int:
