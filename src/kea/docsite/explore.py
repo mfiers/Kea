@@ -200,13 +200,17 @@ body:has(#xg) .fb-dock,body:has(#xg) .fb-panel{display:none!important}
 .xg-exp span{writing-mode:vertical-rl;transform:rotate(180deg);font:600 13px/1 system-ui,sans-serif;letter-spacing:.05em;white-space:nowrap;
  overflow:hidden;text-overflow:ellipsis;max-height:calc(100% - 16px)}
 .xg-exp.sel{box-shadow:0 0 0 3px #fff,0 0 0 6px #1e2230}.xg-exp:focus{outline:none}
-.xg-mini{position:fixed;right:14px;bottom:14px;z-index:6;opacity:.82;background:rgba(255,255,255,.94);border:1px solid #d6dae1;border-radius:8px;
+.xg-mini{position:fixed;right:14px;bottom:44px;z-index:6;opacity:.82;background:rgba(255,255,255,.94);border:1px solid #d6dae1;border-radius:8px;
  box-shadow:0 2px 10px rgba(20,30,50,.12);cursor:pointer}
 .xg-mini canvas{display:block}.xg-mini:hover{opacity:1}
-.xg-tip{position:fixed;left:14px;bottom:14px;z-index:6;max-width:min(560px,calc(100vw - 240px));background:#1e2230;color:#e8eaf0;
- border-radius:8px;padding:8px 12px;font:13px/1.45 system-ui,sans-serif;box-shadow:0 2px 10px rgba(20,30,50,.2)}
-.xg-tip b{color:#fff}.xg-tip .k{display:inline-block;border:1px solid #59607a;border-radius:4px;padding:0 4px;margin:0 1px;font:11px/16px ui-monospace,monospace;color:#cfd3dd}
-.xg-tip .why{color:#aeb4c2}
+.xg-tip{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;align-items:center;gap:18px;height:30px;padding:0 14px;
+ background:#f4f5f8;border-top:1px solid #d6dae1;color:#3a4152;font:13px/30px system-ui,sans-serif;white-space:nowrap}
+.xg-tip[hidden]{display:none}.xg-tip.hovering{background:#e9eff8;border-top-color:#b9c8de}
+.xg-tip .what{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.xg-tip b{color:#1e2230}.xg-tip .why{color:#5d6475}
+.xg-tip .keys{flex:0 0 auto;color:#5d6475;font-size:12px}
+.xg-tip .k{display:inline-block;border:1px solid #c3c8d2;border-radius:4px;background:#fff;padding:0 4px;margin:0 1px;font:11px/16px ui-monospace,monospace;color:#3a4152}
+.xg-node.hover{box-shadow:0 0 0 3px #4a6fa5,0 4px 14px rgba(20,30,50,.22);z-index:3}
+.xg-node.sel.hover{box-shadow:0 0 0 3px #1e2230,0 4px 14px rgba(20,30,50,.22)}
 .xg-find{position:fixed;left:50%;top:calc(var(--xg-top,44px) + 14px);transform:translateX(-50%);z-index:30;width:min(560px,calc(100vw - 32px));
  background:#fff;border-radius:10px;box-shadow:0 10px 40px rgba(10,15,30,.3);overflow:hidden;font:14px system-ui,sans-serif}
 .xg-find input{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid #e4e7ec;padding:12px 14px;font:15px system-ui,sans-serif;outline:none}
@@ -223,5 +227,5 @@ body:has(#xg) .fb-dock,body:has(#xg) .fb-panel{display:none!important}
 .xg-help td:first-child{white-space:nowrap!important;width:1%}
 .xg-help kbd{display:inline-block;border:1px solid #c9ced8;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:12px/18px ui-monospace,monospace;margin-right:2px}
 .xg-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px;color:#3a3f4b}
-@media (max-width:700px){.xg-tip{display:none}.xg-mini{display:none}}
+@media (max-width:700px){.xg-tip .keys{display:none}.xg-mini{display:none}}
 """

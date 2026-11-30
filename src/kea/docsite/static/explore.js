@@ -423,7 +423,6 @@
       if (node.pseudo) classes.push("fold");
       if (node.pseudo && node.key.endsWith("#empty")) classes.push("start");
       item = el("button", { class: classes.join(" "), type: "button", "data-key": node.key, tabindex: "-1", "aria-label": aria,
-        title: (node.short || node.title) + (state(node) ? "\n" + state(node) : ""),
         style: `left:${place.x}px;top:${place.y}px;width:${place.w}px;height:${place.h}px;--c:${colour}` },
         el("span", { class: "tg", style: `background:${colour}` }, tagOf(node)),
         el("span", { class: "bd" }, el("span", { class: "tt" }, node.title), el("span", { class: "mt" }, meta(node))),
@@ -434,6 +433,9 @@
       select(node.key);
       activate(node.key);
     });
+    // the status bar at the foot shows the page under the mouse, and the page is highlighted (Kea 1.41.4)
+    item.addEventListener("mouseenter", () => hover(node.key));
+    item.addEventListener("mouseleave", () => hover(null));
     nodeEls[node.key] = item;
     return item;
   }
@@ -541,20 +543,34 @@
     if (Math.abs(x - root.scrollLeft) < 2 && Math.abs(y - root.scrollTop) < 2) return;
     root.scrollTo({ left: x, top: y, behavior: options.instant || reduced ? "auto" : "smooth" });
   }
-  function showTip(node) {
+  /* The status bar along the foot of the window (Kea 1.41.4; before, a dark box over the graph): one line on the
+     page under the mouse, else on the selected page, with the keys on the right. */
+  let hovered = null;
+  function hover(key) {
+    if (hovered && nodeEls[hovered]) nodeEls[hovered].classList.remove("hover");
+    hovered = key && nodeEls[key] ? key : null;
+    if (hovered) nodeEls[hovered].classList.add("hover");
+    showTip(byKey[hovered || selected], !!hovered && hovered !== selected);
+  }
+  function showTip(node, hovering = false) {
     if (!node) { tip.hidden = true; return; }
     tip.hidden = false;
+    tip.classList.toggle("hovering", hovering);
     const keys = (...list) => list.map((key) => el("span", { class: "k" }, key));
+    const help = hovering ? el("span", { class: "keys" }, "click to select")
+      : node.type === "experiment" || node.pseudo ? el("span", { class: "keys" }, ...keys("Space"), " open  ", ...keys("?"))
+      : el("span", { class: "keys" }, ...keys("Space"), " open  ", ...keys("←"), " rests on  ", ...keys("→"), " follows  ",
+        ...keys("n"), " next to sign  ", ...keys("?"));
     if (node.type === "experiment" || node.pseudo) {
-      tip.replaceChildren(el("b", {}, node.title), node.short ? " · " + node.short : "", el("br"),
-        el("span", { class: "why" }, node.pseudo && node.key.endsWith("#empty") ? "Space opens the experiment page"
-          : node.pseudo ? "Space or o folds and opens this band" : "Space opens the experiment page"), " ", ...keys("?"));
+      const why = node.pseudo && node.key.endsWith("#empty") ? "opens the experiment page"
+        : node.pseudo ? "Space or o folds and opens this band" : "the experiment";
+      tip.replaceChildren(el("span", { class: "what" }, el("b", {}, node.title), node.short ? " · " + node.short : "",
+        el("span", { class: "why" }, " — " + why)), help);
       return;
     }
-    tip.replaceChildren(
-      el("b", {}, (node.tag ? node.tag + " · " : "") + node.title), el("br"),
-      el("span", { class: "why" }, [relations(node) || "no links to other pages yet", state(node)].join(" · ")), el("br"),
-      ...keys("Space"), " open  ", ...keys("←"), " rests on  ", ...keys("→"), " follows  ", ...keys("n"), " next to sign  ", ...keys("?"));
+    tip.replaceChildren(el("span", { class: "what" },
+      el("b", {}, (node.tag ? node.tag + " · " : "") + node.title),
+      el("span", { class: "why" }, " — " + [relations(node) || "no links to other pages yet", state(node)].join(" · "))), help);
   }
 
   /* The page's links in words, in the order of the reasoning: what it grows from, then what it bears on
