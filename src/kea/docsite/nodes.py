@@ -324,6 +324,13 @@ def _first_added(home: Node) -> float:
         return float("inf")
 
 
+def experiment_order(tree: Tree) -> list[str]:
+    """The experiments in the order they were made (first commit of their home page; then by name)."""
+    if "_experiment_order" not in tree.__dict__:
+        tree.__dict__["_experiment_order"] = sorted(tree.projects, key=lambda project: (_first_added(tree.projects[project]), project))
+    return tree.__dict__["_experiment_order"]
+
+
 def reading_order(tree: Tree, project: str) -> list[Node]:
     """A project's pages depth first from its home page (children by `order` then id); the pages outside the tree
     after them, by id; terms last, in glossary order."""
@@ -376,7 +383,7 @@ def _number(tree: Tree, doc: Path | None = None) -> None:
         taken[value] = node.key
         node.number = value
         given[prefix] = max(given.get(prefix, 0), int(match.group(2)))
-    projects = sorted(tree.projects, key=lambda project: (_first_added(tree.projects[project]), project)) \
+    projects = experiment_order(tree) \
         if any(not node.number and prefixes.get(node.type) for node in tree.nodes.values()) else list(tree.projects)
     for project in projects:
         for node in reading_order(tree, project):

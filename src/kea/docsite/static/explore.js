@@ -42,6 +42,7 @@
   const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   let data = null, byKey = {}, incoming = {}, downMap = {}, byPath = {};
+  let allBands = [], shownExperiment = null;
   let bands = [], pos = {}, colX = [], usedCols = [], worldW = 0, worldH = 0;
   let selected = null, scale = 1, fitted = false, signing = new Set(), signOrder = [];
   const lastChild = {};
@@ -101,11 +102,17 @@
     for (const node of data.nodes) for (const key of rests(node)) (downMap[key] = downMap[key] || []).push(node.key);
     if (!signOrder.length) signOrder = data.nodes.filter((node) => node.waiting && !node.signed).map((node) => node.key);
     buildBands();
-    layout();
-    render();
+    allBands = bands;
     const [hashKey, openIt] = fromHash();
     const first = (hashKey && byKey[hashKey] && hashKey) || (byKey[load("kea-xg-selected", "")] && load("kea-xg-selected", ""))
       || signOrder.find((key) => byKey[key]) || (bands[0] && bands[0].lead.key) || (data.nodes[0] && data.nodes[0].key);
+    bands = allBands.filter((band) => band.experiment === experimentOf(first));      // one experiment at a time
+    if (!bands.length) bands = allBands;
+    shownExperiment = bands[0] && bands[0].experiment;
+    bands.forEach((band, index) => { band.index = index; });
+    layout();
+    render();
+    switcher();
     let start = first;
     if (start && start !== hashKey && byKey[start].band && shut(columnOf(byKey[start])) && !byKey[start].pseudo)
       start = byKey[start].band.lead.key;               // not named in the address: its question, the column stays shut
@@ -496,9 +503,45 @@
     if (band && band.box) band.box.classList.add("here");
     showTip(node);
   }
+  /* One experiment at a time (Kea 1.41.6, Mark: "make the graph view per experiment"): the bands of the shown
+     experiment only; choosing a page of another one (search, n, a link) shows that experiment. The experiments are
+     switched in the menu bar, after "Graph". */
+  function experimentOf(key) {
+    const node = byKey[key];
+    if (!node) return null;
+    if (node.type === "experiment") return node.key;
+    if (node.band) return node.band.experiment;
+    const home = allBands.find((band) => band.project === node.project);
+    return home ? home.experiment : null;
+  }
+  function showExperiment(experiment) {
+    if (!experiment || experiment === shownExperiment) return;
+    const chosen = allBands.filter((band) => band.experiment === experiment);
+    if (!chosen.length) return;
+    shownExperiment = experiment;
+    bands = chosen;
+    bands.forEach((band, index) => { band.index = index; });
+    layout(); refit(); redraw();
+    switcher();
+  }
+  function switcher() {
+    const experiments = [...new Set(allBands.map((band) => band.experiment))];
+    const here = document.querySelector(".topbar .seg.here");
+    let box = document.querySelector(".topbar .xg-switch");
+    if (experiments.length < 2 || !here) { if (box) box.remove(); return; }
+    if (!box) { box = el("span", { class: "xg-switch", role: "tablist", "aria-label": "Experiment" }); here.append(box); }
+    box.replaceChildren(...experiments.map((key) => {
+      const node = byKey[key];
+      return el("button", { type: "button", role: "tab", class: key === shownExperiment ? "on" : "", "aria-selected": key === shownExperiment ? "true" : "false",
+        title: node.title, onclick: () => { const band = allBands.find((item) => item.experiment === key); if (band) select(band.lead.key, { center: true }); } },
+        node.label || node.project || node.title);
+    }));
+    if (window.keaFitTopbar) window.keaFitTopbar();
+  }
   function select(key, options = {}) {
     const node = byKey[key];
     if (!node) return;
+    showExperiment(experimentOf(key));
     if (node.band && folded.has(node.band.id) && node !== node.band.lead) { unfold(node.band); }
     if (!node.pseudo && !pos[key] && shut(columnOf(node)) && !LIBRARY.has(node.type)) toggleColumn(columnOf(node));
     if (selected && nodeEls[selected]) nodeEls[selected].tabIndex = -1;

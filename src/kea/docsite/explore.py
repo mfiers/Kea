@@ -146,7 +146,8 @@ def graph(tree: Tree, hrefs: dict[str, str]) -> dict:
             "edges": [[relation, target] for relation, targets in sorted(node.relations.items())
                       for target in targets if target in tree.nodes and hrefs.get(target) and target != node.key],
         })
-    order = [home.key for project, home in tree.projects.items() if hrefs.get(home.key)]
+    from kea.docsite.nodes import experiment_order          # the order they were made in, as their numbers
+    order = [tree.projects[project].key for project in experiment_order(tree) if hrefs.get(tree.projects[project].key)]
     return {"projects": order, "nodes": nodes}
 
 
@@ -200,6 +201,9 @@ body:has(#xg) .fb-dock,body:has(#xg) .fb-panel{display:none!important}
 .xg-exp span{writing-mode:vertical-rl;transform:rotate(180deg);font:600 13px/1 system-ui,sans-serif;letter-spacing:.05em;white-space:nowrap;
  overflow:hidden;text-overflow:ellipsis;max-height:calc(100% - 16px)}
 .xg-exp.sel{box-shadow:0 0 0 3px #fff,0 0 0 6px #1e2230}.xg-exp:focus{outline:none}
+.topbar .xg-switch{display:inline-flex;gap:4px;margin-left:12px;flex:0 0 auto}
+.topbar .xg-switch button{background:none;border:1px solid #4a5468;color:#c9d2e3;border-radius:5px;font:600 12.5px system-ui,sans-serif;padding:1px 9px;cursor:pointer}
+.topbar .xg-switch button:hover{background:#2d3748;color:#fff}.topbar .xg-switch button.on{background:#3d475b;color:#fff;border-color:#6b7488}
 .xg-mini{position:fixed;right:14px;bottom:44px;z-index:6;opacity:.82;background:rgba(255,255,255,.94);border:1px solid #d6dae1;border-radius:8px;
  box-shadow:0 2px 10px rgba(20,30,50,.12);cursor:pointer}
 .xg-mini canvas{display:block}.xg-mini:hover{opacity:1}
