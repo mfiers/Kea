@@ -824,6 +824,11 @@ class SiteRenderer:
         def row(item: Node, level: str) -> str:
             state = graph.signoff_state(item)
             mark, words = STATE[state]
+            if state == "held" and graph.signed_with(self.tree, item, together[level]):   # in the same go (1.42.1)
+                state, mark = "waiting", "●"
+                words = ("waits for your sign-off, with " + ", ".join(
+                    self.tree.nodes[key].number or self.tree.nodes[key].label
+                    for key, _ in propagation.roots(self.tree, item)) + ": it is built on them, and they changed")
             shared = graph.owner_question(self.tree, item) is None
             detail = signed_by(item) if state == "signed" else ""
             return (f"<details class='so-item so-{state}' id='{esc(signoff_anchor(item))}' data-key='{esc(item.key)}' data-level='{level}' "
@@ -849,10 +854,12 @@ class SiteRenderer:
                   ("interpretation", "Interpretation", "what the data shows",
                    "A signature here says: this is what the data shows. The results and the conclusions drawn from "
                    "them; signed after the run, once the plan they rest on is signed."))
+        together = {level: {item.key for item in items if graph.signoff_state(item) == "waiting"}
+                    for level, items in found.items()}
         sections = []
         for level, title, subtitle, hint in LEVELS:
             items = found[level]
-            signed = sum(graph.signoff_state(item) == "signed" for item in items)
+            signed = sum(graph.signoff_state(item) == "signed" for item in items)   # (a page signed in the same go waits)
             sections.append(
                 f"<section class='so-level so-level-{level}' data-level='{level}'>"
                 f"<h2><span class='so-level-name'>{title}</span> <small>{subtitle}</small> "

@@ -363,7 +363,9 @@ def question_design_parts(tree: Tree, question: Node) -> tuple[list[Node], list[
     order = {node.key: index for index, node in enumerate(signing.sign_order(tree))}
     ranked = lambda nodes: sorted(nodes, key=lambda node: (order.get(node.key, len(order)), node.key))
     # the whole experiment's pages first, then the question, then its own pages, each part in the sign order
-    to_sign = sorted(ranked(found[key] for key in allowed if getattr(found[key], "waiting", False)),
+    waiting_keys = {key for key in allowed if getattr(found[key], "waiting", False)}
+    with_them = {key for key in allowed if key not in waiting_keys and signed_with(tree, found[key], waiting_keys)}
+    to_sign = sorted(ranked(found[key] for key in waiting_keys | with_them),
                      key=lambda node: (owner_question(tree, node) is not None, node is not question))
     signing_now = {node.key for node in to_sign}
     needed = ranked(node for node in found.values() if node.key not in signing_now and node.status not in GONE
@@ -443,6 +445,18 @@ def signoff_state(node: Node) -> str:
     if getattr(node, "waiting", False):
         return "waiting"
     return "signed" if approved(node) else "open"
+
+
+def signed_with(tree: Tree, node: Node, keys: set[str]) -> bool:
+    """A held page that will need its own click (a page it is built on changed) once the pages holding it are signed,
+    when every one of those pages (propagation.roots) is among ``keys``: it is signed in the same go, so one button
+    signs a plan (Kea 1.42.1; trajectories Q8 relies on its own decision D1: D1 changed, Q8 was held by D1, left out
+    of "Sign the plan", and asked for a second round once D1 was signed)."""
+    from kea.docsite import propagation
+    if not node.held_by or not node.upstream_changed:
+        return False
+    roots = [key for key, _ in propagation.roots(tree, node)]
+    return bool(roots) and all(key in keys for key in roots)
 
 
 def question_design(tree: Tree, question: Node) -> list[Node]:

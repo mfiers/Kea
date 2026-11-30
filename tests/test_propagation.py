@@ -149,3 +149,38 @@ def test_a_question_built_on_a_decision_under_it_waits_and_never_holds_itself(tm
     _sign(doc, "q-a")
     tree = nodes.load_tree(doc)
     assert tree.nodes["p:d-a"].held_by == [] and graph.approved(tree.nodes["p:d-a"])
+
+
+def test_a_question_held_by_its_own_changed_decision_is_signed_in_the_same_go(tmp_path, monkeypatch):
+    """Kea 1.42.1 (trajectories Q8, D1, S7): the question relies on a decision that sits under it; the decision
+    changes. The question is held by the decision, yet will need its own click once the decision is signed: one
+    "Sign the plan" signs all three, not two now and the question in a second round."""
+    from kea.docsite.pages import SiteRenderer
+    (tmp_path / "kea.yaml").write_text("pace: design\n")
+    doc = _doc(tmp_path)
+    for relative in ("p/result/r-a.md", "p/conclusion/c-a.md"):
+        (doc / relative).unlink()
+    _page(doc, "p/decision/d-a.md", "id: d-a\ntype: decision\ntitle: Batch by donor\nshort: Donor is the batch.\n"
+          "parent: q-a\nstatus: decided")
+    path = doc / "p/question/q-a.md"
+    path.write_text(path.read_text().replace("status: open", "status: open\nrelations:\n  relies_on: [d-a]"))
+    path = doc / "p/step/s-a.md"
+    path.write_text(path.read_text().replace("status: done", "status: planned").replace("relies_on: [p-a]",
+                                                                                        "relies_on: [p-a]\n  decided_in: [d-a]"))
+    _sign(doc, "home", "p-a", "d-a", "q-a", "h-a", "s-a")
+    _sign(doc, "q-a")                         # the question again, now that the decision it relies on is signed
+    tree = nodes.load_tree(doc)
+    assert all(graph.approved(tree.nodes[f"p:{name}"]) for name in ("q-a", "d-a", "s-a"))
+    path = doc / "p/decision/d-a.md"
+    path.write_text(path.read_text().replace("Donor is the batch.", "Donor and sequencing run are the batch."))
+    tree = nodes.load_tree(doc)
+    question, decision, step = (tree.nodes[f"p:{name}"] for name in ("q-a", "d-a", "s-a"))
+    assert decision.waiting and question.held_by and question.upstream_changed and not question.waiting
+    to_sign = {node.key for node in graph.question_design_parts(tree, question)[0]}
+    assert to_sign == {"p:d-a", "p:q-a", "p:s-a"}                            # the question and the step come along
+    monkeypatch.setattr("kea.docsite.pages.PROJECT_ROOT", tmp_path)
+    SiteRenderer(tree, tmp_path / "site").signoff_page(question)
+    html = (tmp_path / "site/p/signoffs/q-a.html").read_text()
+    row = html[html.index("data-key='p:q-a' data-level='plan'"):][:400]
+    assert "data-state='waiting'" in row
+    assert "with D1: it is built on them, and they changed" in html
