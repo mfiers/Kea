@@ -203,7 +203,7 @@
 
   /* The step of the round in the menu bar, for every reader: PIs (status.can_steer: a PI or director account on a
      hub, the iteration password, or a site without one) get the button that moves the round on (Harvest · N while
-     comments and sign-offs wait; after a harvest Harvest again and "Read the plan", never Implement: that button is
+     comments and sign-offs wait; after a harvest "Read the plan" (with the comments made since), never Implement: that button is
      at the end of the plan page, so it is pressed by someone who has read the plan), other readers the same words as a link to
      Progress. While Claude works it says so. The plan page keeps the full controls (Harvest again, Cancel). */
   function menuCycle(status) {
@@ -236,11 +236,14 @@
       const again = steer && waiting ? button("ct-harvest", [`⇣ Harvest again · ${waiting}`, `⇣ Again · ${waiting}`, `⇣ ${waiting}`], `${waiting} comment(s) or sign-off(s) came in after the plan `
         + "was written. Harvest again: Claude takes them into the plan too; nothing runs until Implement", () => post("harvest")) : null;
       // no Implement in the menu bar: it sits at the end of the plan, so whoever starts Claude has read what it will do
+      // one button (1.41.4, "simplify the menu bar"): with a plan, Read the plan, and the comments made since it
+      // in its label; Harvest again is on the plan page, next to Implement
       const count = items ? ` · ${plural(items, "item")}` : "";
-      const read = planned ? button(steer ? (again ? "ct-implement ct-minor" : "ct-implement") : "ct-busy", [`📖 Read the plan${count} →`, "📖 Plan →", "📖"],
+      const fresh = waiting ? ` · ${waiting} new` : "";
+      const read = planned ? button(steer ? "ct-implement" : "ct-busy", [`📖 Read the plan${count}${fresh} →`, `📖 Plan${fresh} →`, "📖"],
         "Claude has written the plan. Read it: " + (steer ? "the Implement button is at its end" : "a PI implements it")
-          + (waiting ? `; the ${waiting} comment(s) made after the harvest are not in it` : ""), toPlan) : null;
-      if (again || read) content = [again, read].filter(Boolean);
+          + (waiting ? `; the ${waiting} comment(s) made after the harvest are not in it` + (steer ? " (Harvest again is on the plan page)" : "") : ""), toPlan) : null;
+      if (read || again) content = read || again;
       else if (waiting) content = button("ct-busy", [`Review · ${waiting} since the plan`, `Review · ${waiting}`, `✎ ${waiting}`], "Comments came in after the plan; a PI can harvest again", toProgress);
     } else if (cycle.state === "implement-requested") {
       content = button("ct-busy", ["▶ Implement asked", "▶ Asked", "▶"], `Asked by ${cycle.by} (${when(cycle.since)}); Claude has not started yet`, toPlan);

@@ -42,6 +42,24 @@ overflow:hidden;text-overflow:ellipsis}
 .topbar .here .tag{margin:0;flex:0 0 auto}
 .topbar .here-title{display:block;color:#c9d2e3;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .topbar .links{display:flex;gap:16px;flex:0 0 auto;white-space:nowrap}.topbar .links .off{color:#6b7488;cursor:default}.topbar .grp{display:inline-flex;align-items:center;gap:12px}.topbar .grp .sub{display:none;align-items:center;gap:12px}.topbar .grp.open>.sub{display:inline-flex;gap:2px;background:#2c3446;border-radius:6px;padding:2px 3px;box-shadow:inset 0 0 0 1px #3d475b}.topbar .grp.open>a:first-child{color:#fff;font-weight:600}.topbar .grp.open>a:first-child::after{content:' ▸';font-size:11px;color:#8a93a3}.topbar .grp .sub a,.topbar .grp .sub .off{font-size:13px;color:#c9d2e3;padding:1px 8px;border-radius:4px;line-height:1.45}.topbar .grp .sub .off{color:#6b7488}.topbar .grp .sub a:hover{background:#3d475b;color:#fff;text-decoration:none}.topbar .links .grp .sub a.cur{background:#4f5a70;color:#fff;font-weight:600;border-bottom:0}.topbar .links a.cur{color:#fff;font-weight:700;border-bottom:2px solid #fff}.topbar.folded.open .grp,.topbar.folded.open .grp .sub{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.topbar.folded.open .grp .sub{padding:4px 6px;margin-left:10px}.topbar.folded.open .grp .sub::before{content:none}.topbar .nav-count{display:inline-block;margin-left:5px;min-width:18px;padding:0 6px;border-radius:9px;background:#4a5468;color:#fff;font:600 11.5px system-ui,sans-serif;line-height:17px;text-align:center}.topbar .nav-count[hidden]{display:none}
+.topbar .more{position:relative;display:inline-flex;align-items:center}
+.topbar .more-button{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0}
+.topbar .more-button::after{content:' ▾';font-size:11px;color:#8a93a3}
+.topbar .more-button:hover,.topbar .more.open .more-button,.topbar .more.cur .more-button{color:#fff}
+.topbar .more.cur .more-button{font-weight:700;border-bottom:2px solid #fff}
+.topbar .more-menu{display:none;position:absolute;right:0;top:calc(100% + 11px);background:#1d2330;border:1px solid #4a5468;
+border-radius:0 0 7px 7px;padding:6px 0;min-width:210px;z-index:60;box-shadow:0 6px 16px #0005;flex-direction:column}
+.topbar .more.open .more-menu{display:flex}
+.topbar .more-menu a,.topbar .more-menu .off{display:block;padding:6px 16px;color:#dfe6f2;white-space:nowrap}
+.topbar .more-menu .off{color:#6b7488}
+.topbar .more-menu a:hover{background:#2d3748;color:#fff;text-decoration:none}
+.topbar .links .more-menu a.cur{background:#2c3446;color:#fff;font-weight:700;border-bottom:0}
+.topbar .more-line{display:block;border-top:1px solid #2d3748;margin:5px 0}
+.topbar.folded.open .more{display:block;width:100%}
+.topbar.folded.open .more-button{display:block;padding:9px 18px 5px;font-weight:600;color:#fff;cursor:default}
+.topbar.folded.open .more-button::after{content:none}
+.topbar.folded.open .more-menu{display:flex;position:static;border:0;box-shadow:none;background:none;padding:0 0 4px;min-width:0}
+.topbar.folded.open .more-menu a,.topbar.folded.open .more-menu .off{padding:7px 18px 7px 32px;font-size:14px;color:#c9d2e3}
 .topbar .menu-button{background:none;border:1px solid #4a5468;color:#fff;border-radius:5px;font-size:16px;padding:0 9px;
 cursor:pointer;flex:0 0 auto}
 .topbar .menu-button{-webkit-tap-highlight-color:transparent}.topbar .menu-button:focus{outline:none}.topbar .menu-button:focus-visible{outline:2px solid #c9d2e3;outline-offset:1px}.topbar.open .menu-button,.topbar .menu-button:hover{background:#3d475b}
@@ -448,12 +466,12 @@ def topbar(prefix: str, project: str | None = None, tree: Tree | None = None, no
                             f"<span class='here-title' title='{esc(node.title)}'>{esc(node.tag_title)}</span></span>")
     if here:
         segments.append(f"<span class='seg here'><span class='sep'>/</span><span class='here-title'>{esc(here)}</span></span>")
-    # Four entries: Map, Plan, History, PDF (Help is the kea logo). Map and History are groups whose own pages
-    # unfold next to them in the bar while the reader is on one of them (TOPBAR_JS marks the current link):
-    #   Map: Relations, Objects (all pages by type), Resources, Terms, References (Objects filtered), Data files, Code
-    #   Plan: the plan of the current review cycle (what readers act on: harvest, implement), Current comments
-    #   History: what changed per session (the group's own page), Review cycles, Comments
-    # Map, Relations and Objects open the current experiment's pages, the only experiment's on a site with one.
+    # Four entries (Kea 1.41.4, "simplify the menu bar"): Graph · Review · Presentations · More ▾, then the round's one
+    # button (cycle.js) and the reader (Help). Review is the round: Progress (what waits for whom, with the count of
+    # pages that wait for a sign-off), its Plan and Current comments unfold next to it while the reader is on one of
+    # them. More drops down everything else: the experiment's pages (Map, Relations, Objects, Resources, Terms,
+    # References), Data files, Code, History, Review cycles, Comments and the PDF. Map, Relations and Objects open the
+    # current experiment's pages, the only experiment's on a site with one.
     experiments = list(tree.projects) if tree else []
     target = project if project and tree and project in tree.projects else (experiments[0] if len(experiments) == 1
                                                                             else None)
@@ -473,17 +491,6 @@ def topbar(prefix: str, project: str | None = None, tree: Tree | None = None, no
     graph_at = f"#{node.key}" if node is not None else (f"#{tree.projects[project].key}" if project and tree and project in tree.projects else "")
     right.append(f"<a class='graph-link' href='{prefix}explore.html{esc(graph_at)}' title='g g · Every page as one graph, "
                  "walked with the arrow keys; Space opens a page'>Graph</a>")
-    right.append(group(link("Map", f"{target}/map.html" if target else None, "The experiment as a tree"), [
-        link("Relations", f"{target}/relations.html" if target else None, "The graph of relations"),
-        link("Objects", f"{target}/objects.html" if target else None, "Every page of the experiment, by type"),
-        listed("resource", "Resources", "What the analysis takes from outside: data sources, databases, tools (O1, O2 …)"),
-        listed("term", "Terms", "The words this experiment defines"),
-        listed("reference", "References", "The literature cited"),
-        link("Data files", "data.html", "Every data file the pages refer to, with size, checksum and download"),
-        link("Code", "code/index.html", "The analysis code, file by file")]))
-    history_members = [] if mode.MODE == "public" else [
-        link("Review cycles", "history.html", "Each release with its comments, plan items and commits"),
-        link("Comments", "feedback.html", "All comments on the site")]
     if mode.MODE != "public":
         keys = []
         if tree is not None:
@@ -492,29 +499,44 @@ def topbar(prefix: str, project: str | None = None, tree: Tree | None = None, no
             keys = tree.__dict__["_waiting_keys"]
         waiting = len(keys)
         # cycle.js counts down live as pages are signed on the site (data-waiting: the keys)
-        right.append(link("Progress" + (f" <span class='nav-count' data-waiting='{esc(json.dumps(keys))}'>{waiting}</span>"
-                                        if waiting else ""),
-                          "progress.html", "What waits for whom, and where each question stands"
-                          + (f": {waiting} page(s) wait for your sign-off" if waiting else "")))
-        right.append(group(link("Plan", "plan.html", "The plan of the current review cycle: what the next run does"),
-                           [link("Current comments", "comments.html", "Who commented what, and where: open and "
+        right.append(group(link("Review" + (f" <span class='nav-count' data-waiting='{esc(json.dumps(keys))}'>{waiting}"
+                                            "</span>" if waiting else ""),
+                                "progress.html", "Progress: what waits for whom, and where each question stands"
+                                + (f"; {waiting} page(s) wait for your sign-off" if waiting else "")),
+                           [link("Progress", "progress.html", "What waits for whom, and where each question stands"),
+                            link("Plan", "plan.html", "The plan of the current review cycle: what the next run does"),
+                            link("Current comments", "comments.html", "Who commented what, and where: open and "
                                  "planned comments, by person")]))
     if PRESENTATIONS:
         right.append(link("Presentations", "presentations/index.html", "Talks made from this analysis: every slide "
                           "links to the pages it shows"))
-    if mode.WITH_CHANGELOG or history_members:
-        head = (link("History", "changes/index.html", "What changed, per working session") if mode.WITH_CHANGELOG
-                else link("History", "history.html"))
-        right.append(group(head, history_members if mode.WITH_CHANGELOG else history_members[1:]))
+    # the experiment's own pages only where there is one (on a site-wide page of a site with several, they are
+    # reached from an experiment's pages)
+    more = ([link("Map", f"{target}/map.html", "The experiment as a tree"),
+             link("Relations", f"{target}/relations.html", "The graph of relations"),
+             link("Objects", f"{target}/objects.html", "Every page of the experiment, by type"),
+             listed("resource", "Resources", "What the analysis takes from outside: data sources, databases, tools (O1, O2 …)"),
+             listed("term", "Terms", "The words this experiment defines"),
+             listed("reference", "References", "The literature cited")] if target else []) + [
+            link("Data files", "data.html", "Every data file the pages refer to, with size, checksum and download"),
+            link("Code", "code/index.html", "The analysis code, file by file"),
+            "<span class='more-line'></span>"]
+    if mode.WITH_CHANGELOG:
+        more.append(link("History", "changes/index.html", "What changed, per working session"))
+    if mode.MODE != "public":
+        more += [link("Review cycles", "history.html", "Each release with its comments, plan items and commits"),
+                 link("All comments", "feedback.html", "All comments on the site")]
     if PDF:
         made = f"version {esc(PDF['version'])}, commit {esc(PDF['commit'])}, made {esc(PDF['built'])}"
-        head = f"<a href='{prefix}{esc(PDF['file'])}' title='The analysis as one PDF to read: {made}'>PDF</a>"
+        more += ["<span class='more-line'></span>",
+                 f"<a href='{prefix}{esc(PDF['file'])}' title='The analysis as one PDF to read: {made}'>PDF</a>"]
         if PDF.get("complete"):
-            right.append(group(head, [link("With all records", PDF["complete"], "The same PDF with the records at "
-                                           "the end: overview tables, hypotheses in full, data and resources, figure "
-                                           "files")]))
-        else:
-            right.append(head)
+            more.append(link("PDF with all records", PDF["complete"], "The same PDF with the records at the end: "
+                             "overview tables, hypotheses in full, data and resources, figure files"))
+    if more[-1] == "<span class='more-line'></span>":
+        more.pop()
+    right.append(f"<span class='more'><button class='more-button' type='button' aria-expanded='false' "
+                 f"aria-haspopup='true'>More</button><span class='more-menu'>{''.join(more)}</span></span>")
     return (f"<nav class='topbar not-annotatable'><div class='trail'>{''.join(segments)}</div>"
             f"<button class='menu-button' aria-label='menu' hidden>&#9776;</button>"
             f"<div class='links'>{''.join(right)}</div><span class='page-tools'></span>"
@@ -541,7 +563,7 @@ def version_data() -> str:
 # is then cut with an ellipsis. A title counts as cramped when it is cut and narrower than ROOM pixels (so a very
 # long title on a wide screen does not fold everything); pages without a title fold when the trail overflows.
 TOPBAR_JS = """(function(){var nav=document.currentScript.previousElementSibling;var button=nav.querySelector('.menu-button');
-var STEPS=['folded','no-project','no-experiment'];var ROOM=[520,380,380];
+var STEPS=['folded','no-project','no-experiment'];var ROOM=[400,380,380];
 function cramped(step){var trail=nav.querySelector('.trail');var title=nav.querySelector('.here-title');
 if(title){return title.scrollWidth>title.clientWidth+1&&title.clientWidth<ROOM[Math.min(step,2)];}
 return trail.scrollWidth>trail.clientWidth+1;}
@@ -551,6 +573,11 @@ while(step<STEPS.length&&(cramped(step)||(step===0&&links.scrollWidth>links.clie
 nav.classList.add(STEPS[step]);if(step===0){button.hidden=false;}step++;}
 ['ct-short','ct-tiny'].forEach(function(name){if(nav.scrollWidth>nav.clientWidth+1)nav.classList.add(name);});}
 button.addEventListener('click',function(){nav.classList.toggle('open');});
+var more=nav.querySelector('.more');if(more){var moreButton=more.querySelector('.more-button');
+moreButton.addEventListener('click',function(event){if(nav.classList.contains('folded'))return;event.stopPropagation();
+var open=more.classList.toggle('open');moreButton.setAttribute('aria-expanded',open?'true':'false');});
+document.addEventListener('click',function(event){if(more.classList.contains('open')&&!more.contains(event.target)){more.classList.remove('open');moreButton.setAttribute('aria-expanded','false');}});
+document.addEventListener('keydown',function(event){if(event.key==='Escape'&&more.classList.contains('open')){more.classList.remove('open');moreButton.setAttribute('aria-expanded','false');moreButton.focus();}});}
 document.addEventListener('click',function(event){if(nav.classList.contains('open')&&!nav.querySelector('.links').contains(event.target)&&!button.contains(event.target))nav.classList.remove('open');});
 document.addEventListener('click',function(event){var tab=event.target.closest&&event.target.closest('button.media-tab');if(tab){var sep=tab.closest('.media-sep');var panels=sep.nextElementSibling;sep.querySelectorAll('.media-tab').forEach(function(b){b.classList.toggle('on',b===tab)});panels.querySelectorAll('.media-panel').forEach(function(panel){panel.hidden=panel.dataset.tab!==tab.dataset.tab});}});
 document.addEventListener('click',function(event){var link=event.target.closest&&event.target.closest('a.pid-copy');
@@ -564,7 +591,7 @@ function mark(){var here=location.href.split('#')[0].split('?')[0];var links=[].
 links.forEach(function(a){a.classList.remove('cur');});
 var exact=links.filter(function(a){return a.href.indexOf('#')>0&&a.href===here+location.hash;});
 (exact.length?exact:links.filter(function(a){return a.href.indexOf('#')<0&&a.href.split('?')[0]===here;})).forEach(function(a){a.classList.add('cur');
-for(var g=a.parentElement;g&&g!==nav;g=g.parentElement){if(g.classList.contains('grp'))g.classList.add('open');}});}
+for(var g=a.parentElement;g&&g!==nav;g=g.parentElement){if(g.classList.contains('grp'))g.classList.add('open');if(g.classList.contains('more'))g.classList.add('cur');}});}
 mark();window.addEventListener('hashchange',mark);
 window.addEventListener('resize',fit);if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',fit);}else{fit();}
 window.keaFitTopbar=fit;})();"""
