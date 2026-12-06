@@ -1,5 +1,6 @@
 ---
 id: q-enforce
+number: Q1
 uid: woi5wmcwjitvlhak4akyv23bmi
 type: question
 title: How should Kea enforce the structure of an analysis without losing its smallness?

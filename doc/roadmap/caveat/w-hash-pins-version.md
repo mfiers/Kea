@@ -1,5 +1,6 @@
 ---
 id: w-hash-pins-version
+number: W3
 uid: ydygimhk2jgu5v2rpuivhfkmp4
 type: caveat
 title: A content hash names one version, so links to a living claim break on every edit

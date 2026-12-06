@@ -1,5 +1,6 @@
 ---
 id: s-teaching
+number: S7
 uid: ptkarucvzor5377gxnvhtx6kyy
 type: step
 title: "Teaching: grade the reasoning graph"

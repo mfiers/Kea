@@ -1,5 +1,6 @@
 ---
 id: h-schema-gate
+number: H1
 uid: mj4a6a4xs7h5yzdex7ehewbn7e
 type: hypothesis
 title: Rules in the schema and a ranked list of open work can enforce the order of reasoning in about a hundred lines

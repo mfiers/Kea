@@ -1,5 +1,6 @@
 ---
 id: p-structure-implicit
+number: P2
 uid: qiya75im6imxwypl6wr5aavrna
 type: premise
 title: Kea shapes how an agent works only implicitly

@@ -1,5 +1,6 @@
 ---
 id: s-metascience
+number: S8
 uid: sfp32rhawsubrchuszmzyohsd4
 type: step
 title: "Metascience across projects"

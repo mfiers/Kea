@@ -1,5 +1,6 @@
 ---
 id: s-paper-compiler
+number: S6
 uid: x56zogthjmglbffyxhtcbjulum
 type: step
 title: "Paper and rebuttal compiler"

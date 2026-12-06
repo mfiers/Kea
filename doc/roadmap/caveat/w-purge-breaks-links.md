@@ -1,5 +1,6 @@
 ---
 id: w-purge-breaks-links
+number: W4
 uid: gkcut6zgkq5wbjs55l6zonalmy
 type: caveat
 title: Purging old identifiers breaks links from other projects unless a tombstone stays

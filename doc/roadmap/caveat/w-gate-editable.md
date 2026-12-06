@@ -1,5 +1,6 @@
 ---
 id: w-gate-editable
+number: W2
 uid: jeal6oz4w6qhitz4xhngjhtmd4
 type: caveat
 title: The agent held by the rules can edit the rules

@@ -1,5 +1,6 @@
 ---
 id: p-small-kernel
+number: P1
 uid: ybxz7supalz63vrly5g3ek6ysq
 type: premise
 title: Kea's main strength is that it is small

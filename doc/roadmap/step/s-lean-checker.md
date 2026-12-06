@@ -1,5 +1,6 @@
 ---
 id: s-lean-checker
+number: S10
 uid: d52235gya3eohpk5ia5rsp3xo4
 type: step
 title: "Lean as a checker of supports and limits edges (optional plugin)"

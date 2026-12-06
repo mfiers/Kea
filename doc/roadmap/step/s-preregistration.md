@@ -1,5 +1,6 @@
 ---
 id: s-preregistration
+number: S2
 uid: 7a5nahuwiqjcaay2lkllifywh4
 type: step
 title: "Pre-registration: hypotheses fixed before results, checkably"

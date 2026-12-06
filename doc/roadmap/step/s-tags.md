@@ -1,5 +1,6 @@
 ---
 id: s-tags
+number: S14
 uid: pwsnbxg5cyottefbera7ecbl5e
 type: step
 title: "Tags on text fragments and whole pages"

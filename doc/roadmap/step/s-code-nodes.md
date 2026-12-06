@@ -1,5 +1,6 @@
 ---
 id: s-code-nodes
+number: S12
 uid: slrswsadnab2tog6gwmthxo5lm
 type: step
 title: "Scripts, code and libraries as full members of the graph"

@@ -1,5 +1,6 @@
 ---
 id: s-plugins
+number: S13
 uid: yxjfgdieb4gilefg47f5ky3dhi
 type: step
 title: "Plugins: what it would take"

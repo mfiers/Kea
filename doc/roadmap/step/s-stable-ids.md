@@ -1,5 +1,6 @@
 ---
 id: s-stable-ids
+number: S11
 uid: qm555kifex25djeizigkzznigm
 type: step
 title: "Permanent identifiers for every object in the graph"

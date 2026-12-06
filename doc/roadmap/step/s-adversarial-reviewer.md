@@ -1,5 +1,6 @@
 ---
 id: s-adversarial-reviewer
+number: S3
 uid: i7dleszkfdt427yisqtd5ayzxi
 type: step
 title: "Adversarial reviewer: a second agent tries to break the conclusions"

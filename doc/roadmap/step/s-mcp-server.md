@@ -1,5 +1,6 @@
 ---
 id: s-mcp-server
+number: S9
 uid: 254evh5wsalqdslonbrvkbpqeq
 type: step
 title: "Kea MCP server"

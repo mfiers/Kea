@@ -1,5 +1,6 @@
 ---
 id: s-graph-drives-agent
+number: S1
 uid: zz5ofwtf3sf52cvhu2xaunyzhu
 type: step
 title: "Graph drives the agent: schema rules gate commits; kea next picks the next item"

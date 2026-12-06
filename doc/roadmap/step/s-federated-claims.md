@@ -1,5 +1,6 @@
 ---
 id: s-federated-claims
+number: S5
 uid: 6rjjgdqg7l6jmoxzz3r46bktga
 type: step
 title: "Federated claims: conclusions of one project as premises of another"

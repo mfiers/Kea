@@ -1,5 +1,6 @@
 ---
 id: w-form-not-substance
+number: W1
 uid: e3c7gcaje4hrv6aodrg64ewioq
 type: caveat
 title: Schema rules check the form of the reasoning, not its substance
