@@ -92,7 +92,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from kea.feedback import accounts, agent, attachments, cycle, landing, mcp, server, store
+from kea.feedback import accounts, agent, attachments, cycle, kea2link, landing, mcp, server, store
 
 LOGO_FILE = Path(__file__).resolve().parent.parent / "docsite" / "static" / "kea-head-128.png"
 
@@ -987,6 +987,10 @@ class HubApp:
                     "lease": self.hub.lease(name)})
             if action.startswith("attachments/") and method == "GET":
                 return attachments.download(feedback / "attachments", action[len("attachments/"):])
+            if action.startswith("kea2/"):            # a Kea2 project's snapshot and action queue; no lease (1.43)
+                body = await request.json() if method == "POST" else None
+                return JSONResponse(kea2link.agent_call(self.hub, name, action[len("kea2/"):], method, body,
+                                                        dict(request.query_params)))
             if method != "POST":
                 return JSONResponse({"error": "not found"}, status_code=404)
             if action == "publish":

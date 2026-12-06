@@ -110,7 +110,7 @@ wheels = [
 
 [[package]]
 name = "kea"
-version = "1.42.1"
+version = "1.43.0"
 source = { editable = "." }
 dependencies = [
     { name = "markdown" },
