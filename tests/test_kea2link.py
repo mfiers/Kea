@@ -85,3 +85,27 @@ def test_kea2_folders_and_files_are_private_to_the_hub_user(tmp_path):
         assert stat.S_IMODE(path.stat().st_mode) == 0o700, path
     for path in (base / "traj2" / "state.json", base / "traj2" / "actions.jsonl"):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600, path
+
+
+def test_a_chat_with_the_older_tools_reads_and_acts_on_a_kea2_project(tmp_path):
+    the_hub, client, headers = setup(tmp_path)
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark Fiers", projects=["demo"])
+    text, failed = call(client, token, "list_projects")
+    assert not failed and "traj2: Kea2 project" in text
+    text, failed = call(client, token, "overview", project="traj2")
+    assert not failed and "T1: read back, waiting for Go" in text
+    text, failed = call(client, token, "get_page", project="traj2", page="T1")
+    assert not failed and "Agreed?" in text and "abc123" in text
+    text, failed = call(client, token, "search", project="traj2", query="order")
+    assert not failed and text.startswith("T1")
+    assert call(client, token, "sign_page", project="traj2", page="T1", version="old")[1] is True
+    text, failed = call(client, token, "sign_page", project="traj2", page="T1", version="abc123")
+    assert not failed and "Say yes" in text
+    text, failed = call(client, token, "sign_page", project="traj2", page="T1", version="abc123", confirmed=True)
+    assert not failed and "queued" in text
+    text, failed = call(client, token, "comment", project="traj2", page="H1", text="what about age?")
+    assert not failed and "queued" in text
+    kinds = [a["type"] for a in client.get("/p/demo/hub/kea2/actions?name=traj2&from=0", headers=headers).json()["actions"]]
+    assert kinds == ["readback_heard", "go", "comment"]
+    text, failed = call(client, token, "overview", project="demo")     # the hub's own projects are unchanged
+    assert "has no published pages" in text

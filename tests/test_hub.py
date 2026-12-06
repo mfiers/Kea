@@ -814,3 +814,37 @@ def test_unpublished_project_says_so_instead_of_failing(demo):
     assert "not published yet" in plain.get("/p/demo/").text
     publish_files(plain, secrets["key"], site_with_ids("v" * 20, "---\nid: r-a\n---\ntext\n"))
     assert "not published yet" not in plain.get("/p/demo/", follow_redirects=False).text
+
+
+def test_a_kea2_project_is_listed_and_shown_on_the_hub_to_its_readers(demo, monkeypatch):
+    """https://<domain>/ lists the Kea2 projects inside the reader's hub projects; /kea2/<project>/<name> shows the
+    snapshot (what needs them, read-backs, claims, every node, actions by voice); no role, no page (Kea 1.44)."""
+    from urllib.parse import parse_qs, urlsplit
+    orcid = "0000-0002-1825-0097"
+    the_hub, app, apex = hub_with_orcid(demo, monkeypatch, orcid)
+    _, secrets = demo
+    state = {"title": "Trajectories, fresh", "people": ["josiah"], "people_map": {orcid: "josiah"},
+             "overview": {"josiah": "Needs you: 1\n  T1: read back, waiting for Go", "": "for others"},
+             "claims": "H1 Higher stage, higher PIT <b>", "readbacks": {"T1": {"text": "Read-back for T1. Agreed?",
+                                                                              "hash": "abc123"}},
+             "nodes": {"T1": {"id": "T1", "type": "test", "title": "Donor order", "text": "T1 (test) Donor order"},
+                       "H1": {"id": "H1", "type": "hypothesis", "title": "Higher PIT", "text": "H1 text"}}}
+    assert apex.post("/p/demo/hub/kea2/state", headers=agent_headers(secrets["key"]),
+                     json={"name": "traj2", "state": state}).status_code == 200
+    assert apex.get("/kea2/demo/traj2", follow_redirects=False).headers["location"] == "/auth/login"
+    start = apex.get("/auth/login", follow_redirects=False)
+    code_state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    apex.get("/auth/orcid/callback", params={"code": "c1", "state": code_state}, follow_redirects=False)
+    assert "Kea2 projects" not in apex.get("/").text
+    assert apex.get("/kea2/demo/traj2").status_code == 404                 # no role in demo yet
+    assert hub.main(["--dir", str(the_hub.folder), "users", "approve", orcid, "auditor", "--project", "demo"]) == 0
+    front = apex.get("/").text
+    assert "Kea2 projects" in front and "href='/kea2/demo/traj2'" in front and "Trajectories, fresh" in front
+    page = apex.get("/kea2/demo/traj2")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    text = page.text
+    assert "T1: read back, waiting for Go" in text and "for others" not in text and "you are josiah" in text
+    assert "Read-back for T1. Agreed?" in text and "abc123" in text and "H1 text" in text
+    assert "&lt;b&gt;" in text and "<b>" not in text                         # snapshot text is escaped
+    assert text.index(">H1 <") < text.index(">T1 <")                       # hypotheses before tests
+    assert apex.get("/kea2/demo/other").status_code == 404 and apex.get("/kea2/nope/traj2").status_code == 404

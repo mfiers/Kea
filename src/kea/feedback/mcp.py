@@ -512,6 +512,11 @@ class Server:
                 return kea2link.call(self, tool, args)
             except kea2link.Refusal as refusal:
                 raise ToolError(str(refusal)) from None
+        if tool in kea2link.LEGACY_TOOLS and kea2link.is_kea2(self, str(args.get("project") or "")):
+            try:                                      # a chat whose tool list predates kea2_* (Kea 1.44)
+                return kea2link.legacy(self, tool, args)
+            except kea2link.Refusal as refusal:
+                raise ToolError(str(refusal)) from None
         handler = getattr(self, "tool_" + tool, None)
         if handler is None:
             raise ToolError(f"unknown tool {tool}")
@@ -522,6 +527,7 @@ class Server:
         for name in self.projects():
             config = self.hub.config(name) or {}
             lines.append(f"{name}: {config.get('title') or name} (your role: {accounts.role_label(self.role(name))})")
+        lines += kea2link.project_lines(self)
         sign = "can sign and comment" if self.link.get("sign") else "reads only"
         return "\n".join(lines or ["no projects"]) + f"\nThis link {sign}."
 

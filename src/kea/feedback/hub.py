@@ -630,6 +630,9 @@ class HubApp:
         if path == "/":
             await self.landing(Request(scope, receive))(scope, receive, send)
             return
+        if (kea2_match := re.match(r"^/kea2/([^/]+)/([^/]+)/?$", path)) and scope.get("method") in ("GET", "HEAD"):
+            await self.kea2_page(Request(scope, receive), *kea2_match.groups())(scope, receive, send)
+            return
         if path == "/help":
             settings = self.hub.settings()
             request = Request(scope, receive)
@@ -798,7 +801,30 @@ class HubApp:
             elif self.hub.is_public(name):
                 public.append(self.project_row(name))
         person = {"orcid": orcid, "name": user.get("name", ""), "status": user.get("status", "")}
-        return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout"), headers=headers)
+        kea2_rows = kea2link.rows_for(self.hub, [row["name"] for row in rows if not row.get("pending")])
+        return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout", kea2_rows),
+                            headers=headers)
+
+    def kea2_page(self, request: Request, project: str, name: str) -> Response:
+        """https://<domain>/kea2/<project>/<name>: a Kea2 project's snapshot, for a signed-in account with a role in
+        the hub project (auditor or more); read only (Kea 1.44)."""
+        session = self.apex_session(request) if accounts.orcid_settings() else None
+        if not session:
+            return RedirectResponse("/auth/login", status_code=303)     # back to the front page, which lists it
+        orcid = str(session["orcid"])
+        if not NAME.match(project) or self.hub.config(project) is None or \
+                accounts.rank(self.accounts.role(orcid, project)) < accounts.rank("auditor"):
+            return PlainTextResponse("no such Kea2 project", status_code=404)
+        try:
+            user = self.accounts.users().get(orcid) or {}
+            data = kea2link.page_data(self.hub, project, name, orcid, str(user.get("name") or ""))
+        except kea2link.Refusal:
+            return PlainTextResponse("no such Kea2 project", status_code=404)
+        settings = self.hub.settings()
+        domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
+        return HTMLResponse(landing.kea2_page(str(settings.get("title") or "Kea hub"), domain,
+                                              str(user.get("name") or orcid), data, "/auth/logout"),
+                            headers={"Cache-Control": "no-store"})
 
     async def apex_auth(self, path: str, request: Request):
         settings = accounts.orcid_settings()

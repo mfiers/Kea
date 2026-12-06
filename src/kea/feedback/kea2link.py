@@ -348,3 +348,121 @@ def call(server, tool: str, args: dict) -> str:
         project, name, state, person = _writer(server, args, "reviewer")
         return _queued(server, project, name, state, _queue(server, project, name, "seen"), "Seen")
     raise Refusal(f"unknown tool {tool}")
+
+
+# ---------------------------------------------------------------- the older tools (a chat that started before 1.43)
+
+LEGACY_TOOLS = ("overview", "get_page", "search", "comment", "sign_page")
+
+
+def is_kea2(server, project: str) -> bool:
+    """A project argument that names a Kea2 project rather than one of the hub's projects."""
+    project = (project or "").strip()
+    if not project or project in server.hub.names():
+        return False
+    try:
+        _resolve(server, project)
+        return True
+    except Refusal:
+        return False
+
+
+def project_lines(server) -> list[str]:
+    """For list_projects: the Kea2 projects, so a chat that only has the older tools still finds them."""
+    lines = []
+    for project in server.projects():
+        for name in names(server.hub, project):
+            state = read_state(server.hub, project, name)
+            lines.append(f"{name}: Kea2 project, {state.get('title') or name} ({_age(state)}); use overview, get_page "
+                         f"(a test gives its read-back), search, comment and sign_page (Go on a test, Agreed on "
+                         f"anything else) with project {name}")
+    return lines
+
+
+def legacy(server, tool: str, args: dict) -> str:
+    """The Kea 1.42 tools on a Kea2 project: a chat whose tool list predates kea2_* can still read and act.
+
+    overview → kea2_overview; get_page → the node (a test: its read-back first, with the hash as its version);
+    search → nodes whose id or title holds the words; comment → kea2_comment; sign_page → Go on a test (the
+    version must be the read-back hash) or Agreed on any other node, with confirmed=false first."""
+    project = str(args.get("project") or "")
+    if tool == "overview":
+        return call(server, "kea2_overview", {"project": project})
+    if tool == "get_page":
+        state = read_state(server.hub, *_resolve(server, project))
+        node = _node(state, str(args.get("page") or ""))
+        readback = (state.get("readbacks") or {}).get(node["id"])
+        if not readback:
+            return node.get("text", "") + "\n(Version: none; sign_page on it means Agreed, version any.)"
+        if server.link.get("sign"):
+            heard = call(server, "kea2_readback", {"project": project, "test": node["id"]})
+        else:
+            heard = readback["text"]
+        return (f"{heard}\n\nVersion (for sign_page, which gives Go on this test): {readback['hash']}\n\n"
+                f"The test in full:\n{node.get('text', '')}")
+    if tool == "search":
+        state = read_state(server.hub, *_resolve(server, project))
+        words = [w for w in re.split(r"\W+", str(args.get("query") or "").lower()) if w]
+        hits = [n for n in (state.get("nodes") or {}).values()
+                if words and all(w in (n["id"] + " " + n.get("title", "")).lower() for w in words)]
+        return "\n".join(f"{n['id']} ({n.get('type')}): {n.get('title')}" for n in hits[:30]) or "nothing found"
+    if tool == "comment":
+        return call(server, "kea2_comment", {"project": project, "node": args.get("page"), "text": args.get("text")})
+    if tool == "sign_page":
+        state = read_state(server.hub, *_resolve(server, project))
+        node = _node(state, str(args.get("page") or ""))
+        words = "yes (by voice, sign_page)"
+        if (state.get("readbacks") or {}).get(node["id"]):
+            return call(server, "kea2_go", {"project": project, "test": node["id"], "readback_hash": args.get("version"),
+                                            "words": words, "confirmed": bool(args.get("confirmed"))})
+        return call(server, "kea2_agree", {"project": project, "node": node["id"], "words": words,
+                                           "confirmed": bool(args.get("confirmed"))})
+    raise Refusal(f"{tool} does not apply to a Kea2 project")
+
+
+# ---------------------------------------------------------------- the hub's web page (Kea 1.44)
+
+def person_for(state: dict, orcid: str, name: str) -> str:
+    """The Kea2 person of a signed-in account, by ORCID or by name."""
+    people = state.get("people_map") or {}
+    for key in (orcid, name, name.lower(), (name.split() or [""])[0].lower()):
+        if key and key in people:
+            return people[key]
+    first = (name.split() or [""])[0].lower()
+    return first if first in (state.get("people") or []) else ""
+
+
+def page_data(hub, project: str, name: str, orcid: str, account_name: str) -> dict:
+    """What the hub's page for a Kea2 project shows: the overview for this person, read-backs, claims, actions, nodes."""
+    state = read_state(hub, project, name)
+    person = person_for(state, orcid, account_name)
+    overview = (state.get("overview") or {}).get(person) or (state.get("overview") or {}).get("", "")
+    answers = _answers(hub, project, name)
+    actions = []
+    for action in _lines(folder(hub, project, name) / "actions.jsonl")[-20:]:
+        answer = answers.get(action["id"])
+        actions.append({"id": action["id"], "type": action["type"], "node": action.get("node", ""),
+                        "author": action.get("author", ""), "ts": action.get("ts", 0),
+                        "status": ("done" if answer["ok"] else "refused") if answer else "waiting",
+                        "text": answer["text"] if answer else ""})
+    order = {"hypothesis": 0, "test": 1, "result": 2, "interpretation": 3}
+    nodes = sorted((state.get("nodes") or {}).values(),
+                   key=lambda n: (order.get(n.get("type"), 9), n.get("type", ""),
+                                  [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", n["id"])]))
+    return {"project": project, "name": name, "title": state.get("title") or name, "age": _age(state),
+            "person": person, "overview": overview, "claims": state.get("claims", ""),
+            "readbacks": state.get("readbacks") or {}, "nodes": nodes, "actions": list(reversed(actions))}
+
+
+def rows_for(hub, projects: list[str]) -> list[dict]:
+    """The Kea2 projects inside the hub projects given, for the hub's front page."""
+    rows = []
+    for project in projects:
+        for name in names(hub, project):
+            try:
+                state = read_state(hub, project, name)
+            except Refusal:
+                continue
+            rows.append({"project": project, "name": name, "title": state.get("title") or name, "age": _age(state),
+                         "url": f"/kea2/{project}/{name}"})
+    return rows
