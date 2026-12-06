@@ -14,6 +14,7 @@ name the read-back hash that is current where the data is).
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -55,9 +56,17 @@ def _lines(path: Path) -> list[dict]:
         return []
 
 
+def _private_folder(path: Path) -> None:
+    """Create a Kea2 folder (and feedback/kea2 above it) readable by the hub's user only, like the rest of a project."""
+    for folder_path in (path.parent, path):
+        folder_path.mkdir(parents=True, exist_ok=True)
+        os.chmod(folder_path, 0o700)
+
+
 def _append(path: Path, entry: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
+    _private_folder(path.parent)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry, sort_keys=True) + "\n")
 
 
@@ -74,9 +83,10 @@ def agent_call(hub, project: str, action: str, method: str, body: dict | None, q
         if len(text) > STATE_LIMIT:
             raise Refusal(f"the snapshot is {len(text) // 1024} kB; at most {STATE_LIMIT // 1024} kB")
         path = folder(hub, project, name) / "state.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        _private_folder(path.parent)
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps({**state, "received": time.time()}))
+        os.chmod(temporary, 0o600)
         temporary.replace(path)
         return {"ok": True}
     if action == "actions" and method == "GET":

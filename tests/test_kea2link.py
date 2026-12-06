@@ -73,3 +73,15 @@ def test_a_read_only_link_and_a_stranger_cannot_act(tmp_path):
     stranger, _ = mcp.Links(the_hub.folder).add("x", True, 30, name="Anna Other", projects=["demo"])
     text, failed = call(client, stranger, "kea2_comment", project="traj2", node="T1", text="hi")
     assert failed and "not one of the people" in text
+
+
+def test_kea2_folders_and_files_are_private_to_the_hub_user(tmp_path):
+    import stat
+    the_hub, client, headers = setup(tmp_path)
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark Fiers", projects=["demo"])
+    call(client, token, "kea2_comment", project="traj2", node="T1", text="hi")
+    base = tmp_path / "hub" / "projects" / "demo" / "feedback" / "kea2"
+    for path in (base, base / "traj2"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o700, path
+    for path in (base / "traj2" / "state.json", base / "traj2" / "actions.jsonl"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600, path
