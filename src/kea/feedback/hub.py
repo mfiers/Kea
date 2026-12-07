@@ -92,7 +92,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from kea.feedback import accounts, agent, attachments, cycle, kea2link, landing, mcp, server, store
+from kea.feedback import accounts, agent, attachments, cycle, kea2link, kea2web, landing, mcp, server, store
 
 LOGO_FILE = Path(__file__).resolve().parent.parent / "docsite" / "static" / "kea-head-128.png"
 
@@ -630,8 +630,10 @@ class HubApp:
         if path == "/":
             await self.landing(Request(scope, receive))(scope, receive, send)
             return
-        if (kea2_match := re.match(r"^/kea2/([^/]+)/([^/]+)/?$", path)) and scope.get("method") in ("GET", "HEAD"):
-            await self.kea2_page(Request(scope, receive), *kea2_match.groups())(scope, receive, send)
+        if kea2_match := re.match(r"^/kea2/([^/]+)/([^/]+)(?:/(act))?/?$", path):
+            response = await self.kea2_page(Request(scope, receive), kea2_match.group(1), kea2_match.group(2),
+                                            kea2_match.group(3) or "")
+            await response(scope, receive, send)
             return
         if path == "/help":
             settings = self.hub.settings()
@@ -805,25 +807,51 @@ class HubApp:
         return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout", kea2_rows),
                             headers=headers)
 
-    def kea2_page(self, request: Request, project: str, name: str) -> Response:
-        """https://<domain>/kea2/<project>/<name>: a Kea2 project's snapshot, for a signed-in account with a role in
-        the hub project (auditor or more); read only (Kea 1.44)."""
+    def kea2_account(self, request: Request, project: str, name: str) -> tuple[str, str, str] | Response:
+        """(orcid, name, role) of a signed-in account that may open this Kea2 project, or the response that says no."""
         session = self.apex_session(request) if accounts.orcid_settings() else None
         if not session:
             return RedirectResponse("/auth/login", status_code=303)     # back to the front page, which lists it
         orcid = str(session["orcid"])
-        if not NAME.match(project) or self.hub.config(project) is None or \
-                accounts.rank(self.accounts.role(orcid, project)) < accounts.rank("auditor"):
+        role = self.accounts.role(orcid, project) if NAME.match(project) and self.hub.config(project) else ""
+        if accounts.rank(role) < accounts.rank("auditor") or name not in kea2link.names(self.hub, project):
             return PlainTextResponse("no such Kea2 project", status_code=404)
-        try:
-            user = self.accounts.users().get(orcid) or {}
-            data = kea2link.page_data(self.hub, project, name, orcid, str(user.get("name") or ""))
-        except kea2link.Refusal:
-            return PlainTextResponse("no such Kea2 project", status_code=404)
+        user = self.accounts.users().get(orcid) or {}
+        return orcid, str(user.get("name") or ""), role
+
+    async def kea2_page(self, request: Request, project: str, name: str, action: str) -> Response:
+        """https://<domain>/kea2/<project>/<name>: a Kea2 project laid out for the person, with what needs them first
+        and their buttons; POST …/act queues one action like the voice link (Kea 1.45)."""
+        who = self.kea2_account(request, project, name)
+        if isinstance(who, Response):
+            return who
+        orcid, account_name, role = who
+        banner = None
+        if action == "act":
+            if request.method != "POST":
+                return RedirectResponse(f"/kea2/{project}/{name}", status_code=303)
+            form = dict(await request.form())
+            ticket = self.accounts.verify(str(form.get("token") or ""), "kea2form")
+            if not ticket or ticket.get("orcid") != orcid or ticket.get("project") != project or ticket.get("name") != name:
+                banner = (False, "This page was open too long or came from elsewhere; nothing was sent. Try again.")
+            else:
+                try:
+                    banner = kea2web.act(self.hub, project, name, orcid, account_name, role, form)
+                except kea2link.Refusal as refusal:
+                    banner = (False, str(refusal))
+            log.info("kea2 %s/%s: %s by %s: %s", project, name, form.get("kind"), orcid, "sent" if banner[0] else "refused")
+            note = self.accounts.token("kea2note", 600, orcid=orcid, ok=banner[0], text=banner[1])
+            anchor = f"#need-{form.get('node')}" if not banner[0] and form.get("node") else ""
+            return RedirectResponse(f"/kea2/{project}/{name}?note={urllib.parse.quote(note)}{anchor}", status_code=303)
+        note = self.accounts.verify(request.query_params.get("note", ""), "kea2note")
+        if note and note.get("orcid") == orcid:
+            banner = (bool(note.get("ok")), str(note.get("text") or ""))
         settings = self.hub.settings()
         domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
-        return HTMLResponse(landing.kea2_page(str(settings.get("title") or "Kea hub"), domain,
-                                              str(user.get("name") or orcid), data, "/auth/logout"),
+        data = kea2link.page_data(self.hub, project, name, orcid, account_name)
+        token = kea2web.form_token(self.accounts, orcid, project, name)
+        return HTMLResponse(kea2web.page(str(settings.get("title") or "Kea hub"), domain, account_name or orcid, data,
+                                         token, role, "/auth/logout", banner),
                             headers={"Cache-Control": "no-store"})
 
     async def apex_auth(self, path: str, request: Request):

@@ -816,35 +816,107 @@ def test_unpublished_project_says_so_instead_of_failing(demo):
     assert "not published yet" not in plain.get("/p/demo/", follow_redirects=False).text
 
 
-def test_a_kea2_project_is_listed_and_shown_on_the_hub_to_its_readers(demo, monkeypatch):
-    """https://<domain>/ lists the Kea2 projects inside the reader's hub projects; /kea2/<project>/<name> shows the
-    snapshot (what needs them, read-backs, claims, every node, actions by voice); no role, no page (Kea 1.44)."""
+READBACK = """Read-back for T1, Donor order:
+1. Prediction: rho at least 0.10.
+2. Rule: met if rho >= 0.10 and the interval is above 0.
+3. Data: res1, 1,347 donors.
+4. Rivals: H1-null (No association.): rho near 0; H1-age (PIT follows age (older donors).): this test cannot separate it
+
+| Row | Built from | Expected |
+| --- | --- | --- |
+| combined rho | donors per stratum | >= 0.10 |
+Family: H1: T1 and T2.
+
+Code it runs: src/pit_braak.py.
+
+If it comes out 0.31 (0.18 to 0.43): met. Agreed?
+
+Warnings:
+- H1 (hypothesis) is relied on and nobody has agreed on it."""
+
+
+def kea2_hub(demo, monkeypatch, role="director"):
+    """A hub with a Kea2 project traj2 in demo, a signed-in reader with the role given (none: '')."""
     from urllib.parse import parse_qs, urlsplit
     orcid = "0000-0002-1825-0097"
     the_hub, app, apex = hub_with_orcid(demo, monkeypatch, orcid)
     _, secrets = demo
     state = {"title": "Trajectories, fresh", "people": ["josiah"], "people_map": {orcid: "josiah"},
-             "overview": {"josiah": "Needs you: 1\n  T1: read back, waiting for Go", "": "for others"},
-             "claims": "H1 Higher stage, higher PIT <b>", "readbacks": {"T1": {"text": "Read-back for T1. Agreed?",
-                                                                              "hash": "abc123"}},
-             "nodes": {"T1": {"id": "T1", "type": "test", "title": "Donor order", "text": "T1 (test) Donor order"},
-                       "H1": {"id": "H1", "type": "hypothesis", "title": "Higher PIT", "text": "H1 text"}}}
+             "overview": {"josiah": "Needs you: 2\n  T1: read back, waiting for Go\n  I1: interpretation waiting for "
+                                    "Agreed (this reading stands)\nRunning: nothing\nNew since you last looked: 1\n"
+                                    "  H1: claude wrote H1", "": "for others"},
+             "claims": "H1 Higher stage, higher PIT <b>", "readbacks": {"T1": {"text": READBACK, "hash": "abc123"}},
+             "nodes": {"T1": {"id": "T1", "type": "test", "title": "Donor order", "text": "T1 (test) Donor order · draft"},
+                       "H1": {"id": "H1", "type": "hypothesis", "title": "Higher PIT <b>",
+                              "text": "H1 (hypothesis) Higher PIT · draft\n\ntext *: More pathology, higher PIT.\n"
+                                      "rivals:\n  H1-null: no association\n\nlinks:\n  relies_on P1\n  T1 tests this\n"
+                                      "\n(* = covered by Go or Agreed)"},
+                       "I1": {"id": "I1", "type": "interpretation", "title": "What S1 shows",
+                              "text": "I1 (interpretation) What S1 shows · draft\n\ntext: Seven strata.\n"
+                                      "numbers *: {\"donors\": 1499}"}}}
     assert apex.post("/p/demo/hub/kea2/state", headers=agent_headers(secrets["key"]),
                      json={"name": "traj2", "state": state}).status_code == 200
-    assert apex.get("/kea2/demo/traj2", follow_redirects=False).headers["location"] == "/auth/login"
     start = apex.get("/auth/login", follow_redirects=False)
     code_state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
     apex.get("/auth/orcid/callback", params={"code": "c1", "state": code_state}, follow_redirects=False)
+    if role:
+        assert hub.main(["--dir", str(the_hub.folder), "users", "approve", orcid, role, "--project", "demo"]) == 0
+    return the_hub, apex, secrets
+
+
+def test_a_kea2_project_is_listed_and_shown_on_the_hub_to_its_readers(demo, monkeypatch):
+    """https://<domain>/ lists the Kea2 projects inside the reader's hub projects; /kea2/<project>/<name> opens with
+    what needs them (a card per decision, saying what it means, the read-back laid out), then the hypotheses and every
+    node by type; no role, no page; an auditor sees no buttons (Kea 1.45)."""
+    the_hub, apex, _ = kea2_hub(demo, monkeypatch, role="")
     assert "Kea2 projects" not in apex.get("/").text
     assert apex.get("/kea2/demo/traj2").status_code == 404                 # no role in demo yet
-    assert hub.main(["--dir", str(the_hub.folder), "users", "approve", orcid, "auditor", "--project", "demo"]) == 0
+    assert hub.main(["--dir", str(the_hub.folder), "users", "approve", "0000-0002-1825-0097", "auditor",
+                     "--project", "demo"]) == 0
     front = apex.get("/").text
     assert "Kea2 projects" in front and "href='/kea2/demo/traj2'" in front and "Trajectories, fresh" in front
     page = apex.get("/kea2/demo/traj2")
     assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
     text = page.text
-    assert "T1: read back, waiting for Go" in text and "for others" not in text and "you are josiah" in text
-    assert "Read-back for T1. Agreed?" in text and "abc123" in text and "H1 text" in text
-    assert "&lt;b&gt;" in text and "<b>" not in text                         # snapshot text is escaped
-    assert text.index(">H1 <") < text.index(">T1 <")                       # hypotheses before tests
+    assert "Needs you <span class='count'>(2)</span>" in text and "you are <b>josiah</b>" in text
+    assert "Should this test run exactly as written below?" in text and "Does this stand?" in text and "2 decisions wait for you" in text
+    assert "<dt>Prediction</dt>" in text and "<dt>Rivals</dt>" in text and "<b>H1-age</b>" in text
+    assert "<th>Built from</th>" in text and "A made-up outcome" in text and "class='warn'" in text
+    assert "<li>donors: 1499</li>" in text and "<span class=fixed>fixed</span>" in text
+    assert "&lt;b&gt;" in text and "<b>\n" not in text and "Higher PIT <b>" not in text   # snapshot text is escaped
+    assert text.index("id='need-T1'") < text.index("id='h-H1'") < text.index("id='n-H1'") < text.index("id='n-T1'")
+    assert "reads only" in text and "<form" not in text                      # an auditor has no buttons
     assert apex.get("/kea2/demo/other").status_code == 404 and apex.get("/kea2/nope/traj2").status_code == 404
+    apex.cookies.clear()
+    assert apex.get("/kea2/demo/traj2", follow_redirects=False).headers["location"] == "/auth/login"
+
+
+def test_go_agreed_and_a_comment_from_the_kea2_page_go_into_the_queue(demo, monkeypatch):
+    """A PI's buttons: Go with the read-back hash on the page (a changed one is refused), Agreed, Not what I meant and
+    Comment need words; every press needs the page's own token; the outcome shows as a banner (Kea 1.45)."""
+    import re
+    the_hub, apex, secrets = kea2_hub(demo, monkeypatch, role="pi")
+    text = apex.get("/kea2/demo/traj2").text
+    token = re.search(r"name='token' value='([^']+)'", text).group(1)
+    assert "action='/kea2/demo/traj2/act'" in text and "name='hash' value='abc123'" in text
+
+    def press(**form):
+        reply = apex.post("/kea2/demo/traj2/act", data=dict(token=token, **form), follow_redirects=False)
+        assert reply.status_code == 303
+        return apex.get(reply.headers["location"]).text
+
+    assert "nothing was sent" in press(kind="comment", node="H1", words="")
+    assert "changed since you opened this page" in press(kind="go", node="T1", hash="old")
+    assert "Go on T1 sent" in press(kind="go", node="T1", hash="abc123", words="yes")
+    after = apex.get("/kea2/demo/traj2").text
+    assert "Your go was sent" in after and "waits to be applied" in after
+    assert "Agreed on I1 sent" in press(kind="agreed", node="I1")
+    assert "Comment on H1 sent" in press(kind="comment", node="H1", words="what about age?")
+    forged = apex.post("/kea2/demo/traj2/act", data=dict(token="x", kind="agreed", node="I1"), follow_redirects=False)
+    assert "nothing was sent" in apex.get(forged.headers["location"]).text
+    pulled = apex.get("/p/demo/hub/kea2/actions?name=traj2&from=0", headers=agent_headers(secrets["key"])).json()
+    kinds = [(a["type"], a.get("node"), a.get("hash"), a.get("words"), a.get("via")) for a in pulled["actions"]]
+    assert kinds == [("readback_heard", "T1", "abc123", None, "web"), ("go", "T1", "abc123", "yes", "web"),
+                     ("agreed", "I1", None, "Agreed (on the hub's page)", "web"),
+                     ("comment", "H1", None, "what about age?", "web")]
+    assert all(a["author"] == "Josiah Carberry" and a["author_id"] == "0000-0002-1825-0097" for a in pulled["actions"])

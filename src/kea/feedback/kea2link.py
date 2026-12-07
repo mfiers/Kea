@@ -229,17 +229,40 @@ def _node(state: dict, wanted: str) -> dict:
     raise Refusal(f"no node {wanted!r}")
 
 
-def _queue(server, project: str, name: str, kind: str, **fields) -> str:
+def queue_as(hub, project: str, name: str, author: str, author_id: str, kind: str, link: str = "",
+             **fields) -> str:
+    """Append one action for Kea2 to apply as this person's; returns its id."""
     if kind not in ACTION_TYPES:
         raise Refusal(f"unknown action {kind}")
-    path = folder(server.hub, project, name) / "actions.jsonl"
+    path = folder(hub, project, name) / "actions.jsonl"
     with _lock:
         count = len(_lines(path))
-        action = {"id": f"a{count + 1}", "type": kind, "ts": time.time(), "author": server.author(),
-                  "author_id": server.link.get("orcid") or "", "link": server.link.get("id", ""),
-                  **{k: v for k, v in fields.items() if v not in (None, "")}}
+        action = {"id": f"a{count + 1}", "type": kind, "ts": time.time(), "author": author, "author_id": author_id,
+                  "link": link, **{k: v for k, v in fields.items() if v not in (None, "")}}
         _append(path, action)
     return action["id"]
+
+
+def _queue(server, project: str, name: str, kind: str, **fields) -> str:
+    return queue_as(server.hub, project, name, server.author(), server.link.get("orcid") or "", kind,
+                    link=server.link.get("id", ""), **fields)
+
+
+def applied_when(state: dict) -> str:
+    """When a queued action takes effect, for the person."""
+    seconds = time.time() - float(state.get("received") or 0)
+    if seconds > STALE_SECONDS:
+        return (f"The computer where the data is last reported {_ago(seconds)} ago, so it waits until that is back; "
+                "nothing is lost.")
+    return "It is applied where the data is within about a minute; this page shows the outcome."
+
+
+def _ago(seconds: float) -> str:
+    if seconds < 5400:
+        return f"{seconds / 60:.0f} minutes"
+    if seconds < 172800:
+        return f"{seconds / 3600:.0f} hours"
+    return f"{seconds / 86400:.0f} days"
 
 
 def _answers(hub, project: str, name: str) -> dict:
@@ -442,14 +465,16 @@ def page_data(hub, project: str, name: str, orcid: str, account_name: str) -> di
     for action in _lines(folder(hub, project, name) / "actions.jsonl")[-20:]:
         answer = answers.get(action["id"])
         actions.append({"id": action["id"], "type": action["type"], "node": action.get("node", ""),
-                        "author": action.get("author", ""), "ts": action.get("ts", 0),
+                        "author": action.get("author", ""), "ts": action.get("ts", 0), "via": action.get("via", ""),
                         "status": ("done" if answer["ok"] else "refused") if answer else "waiting",
                         "text": answer["text"] if answer else ""})
     order = {"hypothesis": 0, "test": 1, "result": 2, "interpretation": 3}
     nodes = sorted((state.get("nodes") or {}).values(),
                    key=lambda n: (order.get(n.get("type"), 9), n.get("type", ""),
                                   [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", n["id"])]))
+    seconds = time.time() - float(state.get("received") or 0)
     return {"project": project, "name": name, "title": state.get("title") or name, "age": _age(state),
+            "stale": _ago(seconds) if seconds > STALE_SECONDS else "", "applied": applied_when(state),
             "person": person, "overview": overview, "claims": state.get("claims", ""),
             "readbacks": state.get("readbacks") or {}, "nodes": nodes, "actions": list(reversed(actions))}
 
