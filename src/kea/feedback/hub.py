@@ -648,7 +648,7 @@ class HubApp:
             await FileResponse(MARKED_FILE, media_type="text/javascript",
                                headers={"Cache-Control": "public, max-age=86400"})(scope, receive, send)
             return
-        if path in ("/kea3", "/kea3/", "/kea3/react"):
+        if path in ("/kea3", "/kea3/", "/kea3/react", "/kea3/chats") or re.match(r"^/kea3/chat/chat-\d{1,9}$", path):
             response = await self.kea3_page(Request(scope, receive), path.rstrip("/"))
             await response(scope, receive, send)
             return
@@ -900,8 +900,9 @@ class HubApp:
         return orcid, str(user.get("name") or ""), config
 
     async def kea3_page(self, request: Request, path: str) -> Response:
-        """https://<domain>/kea3: Kea3's graph, fetched live, to look at; POST /kea3/react: a like, dislike or comment
-        on one node, recorded as the signed-in person's (Kea 1.47)."""
+        """https://<domain>/kea3: Kea3's graph, fetched live, to look at and read; POST /kea3/react: a rating or a
+        comment (on the node or one passage of it), recorded as the signed-in person's (Kea 1.47; passages 1.49);
+        /kea3/chats and /kea3/chat/<id>: the saved conversations and how much of each the graph holds (1.49)."""
         who = self.kea3_account(request)
         if isinstance(who, Response):
             return who
@@ -921,25 +922,37 @@ class HubApp:
                                                           "was sent. Reload it and try again."}, status_code=403)
             kind = str(form.get("kind") or "")
             node = str(form.get("node") or "")
+            anchor = str(form.get("anchor") or "")
             try:
-                kea3link.react_web(config, account_name or orcid, node, kind, str(form.get("text") or ""),
-                                   form.get("level"))
+                answer = kea3link.react_web(config, account_name or orcid, node, kind, str(form.get("text") or ""),
+                                            form.get("level"), anchor)
             except kea3link.Refusal as refusal:
                 return JSONResponse({"ok": False, "text": f"Not sent: {refusal}."})
             log.info("kea3 %s on %s by %s", kind, node, orcid)
-            return JSONResponse({"ok": True, "text": kea3web.sent_text(kind, node, form.get("level"))})
+            number = re.match(r"#(\d+)", answer.strip())
+            return JSONResponse({"ok": True, "text": kea3web.sent_text(kind, node, form.get("level"), bool(anchor.strip())),
+                                 "id": int(number.group(1)) if number else None})
         settings = self.hub.settings()
         title = str(settings.get("title") or "Kea hub")
         domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
         headers = {"Cache-Control": "no-store"}
+        person = account_name or orcid
+        if path.startswith("/kea3/chat/"):
+            try:
+                chat = kea3link.conversation(config, path.rsplit("/", 1)[1])
+            except kea3link.Refusal as refusal:
+                return HTMLResponse(kea3web.problem_page(title, domain, person, str(refusal), "/auth/logout"),
+                                    status_code=404 if "no such" in str(refusal) else 503, headers=headers)
+            return HTMLResponse(kea3web.conversation_page(title, domain, person, chat, "/auth/logout"), headers=headers)
         try:
             graph = kea3link.graph(config)
         except kea3link.Refusal as refusal:
             return HTMLResponse(kea3web.problem_page(title, domain, account_name or orcid, str(refusal), "/auth/logout"),
                                 status_code=503, headers=headers)
+        if path == "/kea3/chats":
+            return HTMLResponse(kea3web.conversations_page(title, domain, person, graph, "/auth/logout"), headers=headers)
         token = kea3web.form_token(self.accounts, orcid)
-        return HTMLResponse(kea3web.page(title, domain, account_name or orcid, graph, token, "/auth/logout"),
-                            headers=headers)
+        return HTMLResponse(kea3web.page(title, domain, person, graph, token, "/auth/logout"), headers=headers)
 
     async def apex_auth(self, path: str, request: Request):
         settings = accounts.orcid_settings()

@@ -15,13 +15,16 @@ Configuration: ``<hub folder>/kea3.yaml`` (mode 600), written by the hub's admin
 
 Without the file the hub offers no Kea3 tools. A link that reads only gets Kea3's reading tools.
 
-The graph page (``/kea3``, kea3web.py, Kea 1.47) reads Kea3's whole graph from ``GET /graph.json`` next to the MCP
-address (or ``graph_url``), with the same token, and sends a reader's likes and comments through Kea3's react tool.
+The graph page (``/kea3``, kea3web.py, Kea 1.47; reading view 1.49) reads Kea3's whole graph from ``GET /graph.json``
+next to the MCP address (or ``graph_url``), with the same token, and sends a reader's ratings and comments (on the
+node, or on one passage of it) through Kea3's react tool. Saved conversations (Kea 1.49: ``kea3_save_conversation``,
+saved by the chat agent and recorded as the link's person's) are read from ``GET /conversation/<id>.json``.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -38,7 +41,9 @@ LIST_TIMEOUT_SECONDS = 5
 TOOLS_CACHE_SECONDS = 300
 # Kea3 tools that change the graph; a read-only link does not get them
 WRITE_TOOLS = {"add", "edit", "link", "promote", "start_review", "resolve_objection", "react", "comment_handled",
-               "add_result"}
+               "add_result", "save_conversation", "capture_handled"}
+# Kea3 tools that always speak for the link's person (the hub fills in who, whatever the caller says)
+PERSON_TOOLS = {"react", "save_conversation"}
 # reading tools with a flag that would write; forced off for a read-only link
 WRITE_FLAGS = {"query_promise": "write_to_graph", "find_entity": "add_to_graph"}
 
@@ -50,7 +55,9 @@ INSTRUCTIONS = (
     "caveats, decisions, surveys, tests and results. Call kea3_brief first: it gives the level to write at and the "
     "working rules. Talk about the science and keep the graph in the background. Kea3 has no sign-offs; a person's "
     "own statements (a premise they know, a decision they make) are added with their words as quote, and you never "
-    "put words in their mouth.")
+    "put words in their mouth. When the person asks, and when a working conversation ends, save it with "
+    "kea3_save_conversation: the whole exchange as faithfully as you have it, never a summary in its place (a long one "
+    "in parts); Kea3 then checks how much of it the graph holds.")
 
 _cache: dict = {"tools": None, "time": 0.0, "error": ""}
 _lock = threading.Lock()
@@ -177,10 +184,10 @@ def call(server, tool: str, args: dict) -> str:
     upstream = {str(item.get("name")): item for item in upstream_tools(config)}
     properties = ((upstream.get(name) or {}).get("inputSchema") or {}).get("properties") or {}
     arguments = {key: value for key, value in (args or {}).items() if key not in ("person", "via")}
-    if "person" in properties and (name == "react" or args.get("quote") or args.get("person")):
+    if "person" in properties and (name in PERSON_TOOLS or args.get("quote") or args.get("person")):
         arguments["person"] = server.author()  # a person's words are always the link's person's
     if "via" in properties:
-        arguments["via"] = "voice"
+        arguments["via"] = "hub" if name == "save_conversation" else "voice"
     if not server.link.get("sign") and name in WRITE_FLAGS:
         arguments[WRITE_FLAGS[name]] = False
     answer = _post(config, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -204,13 +211,27 @@ def graph_url(config: dict) -> str:
 
 def graph(config: dict) -> dict:
     """The whole graph from Kea3 (nodes with standing, flags, weight and text; edges; what needs a look)."""
-    request = urllib.request.Request(graph_url(config), headers={"Authorization": f"Bearer {_token(config)}"})
+    return _get(config, graph_url(config))
+
+
+def conversation(config: dict, conversation_id: str) -> dict:
+    """One saved conversation from Kea3: who, when, the log and the capture check."""
+    if not re.fullmatch(r"chat-\d{1,9}", conversation_id):
+        raise Refusal("no such conversation")
+    base = graph_url(config)
+    return _get(config, base[:-len("graph.json")] + f"conversation/{conversation_id}.json")
+
+
+def _get(config: dict, url: str) -> dict:
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {_token(config)}"})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             return json.loads(response.read().decode())
     except urllib.error.HTTPError as error:
         if error.code == 401:
             raise Refusal("Kea3 refused the hub's token; the token file on the hub and on the data machine differ") from None
+        if error.code == 404 and "/conversation/" in url:
+            raise Refusal("no such conversation (or a Kea3 older than 0.3)") from None
         raise Refusal(f"Kea3 answered HTTP {error.code}; its graph view may need a newer Kea3") from None
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         reason = getattr(error, "reason", error)
@@ -223,9 +244,10 @@ def graph(config: dict) -> dict:
 WEB_REACTIONS = ("support", "reject", "comment")
 
 
-def react_web(config: dict, person: str, node_id: str, kind: str, text: str, level=None) -> str:
-    """A signed-in reader's support (level 1 maybe .. 5 certain), reject (with the reason) or comment from the hub's
-    graph page, recorded as theirs (via web)."""
+def react_web(config: dict, person: str, node_id: str, kind: str, text: str, level=None, anchor: str = "") -> str:
+    """A signed-in reader's support (level 1 maybe .. 5 certain), reject (with the reason) or comment (on the whole
+    node, or on the passage ``anchor`` quotes) from the hub's graph page, recorded as theirs (via web). Answers Kea3's
+    "#<id>"."""
     if kind not in WEB_REACTIONS:
         raise Refusal("unknown reaction")
     if kind == "support":
@@ -240,6 +262,8 @@ def react_web(config: dict, person: str, node_id: str, kind: str, text: str, lev
     arguments = {"node_id": node_id, "kind": kind, "person": person, "text": text.strip(), "via": "web"}
     if kind == "support":
         arguments["level"] = level
+    if kind == "comment" and anchor.strip():
+        arguments["anchor"] = " ".join(anchor.split())[:400]
     answer = _post(config, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                             "params": {"name": "react", "arguments": arguments}}, TIMEOUT_SECONDS)
     if "error" in answer:

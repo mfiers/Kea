@@ -24,6 +24,10 @@ UPSTREAM_TOOLS = [
     {"name": "react", "description": "A reaction.", "inputSchema": {"type": "object", "properties": {
         "node_id": {"type": "string"}, "kind": {"type": "string"}, "person": {"type": "string"},
         "text": {"type": "string"}, "via": {"type": "string"}}, "required": ["node_id", "kind", "person"]}},
+    {"name": "save_conversation", "description": "Save the conversation.", "inputSchema": {"type": "object", "properties": {
+        "title": {"type": "string"}, "text": {"type": "string"}, "person": {"type": "string"}, "part": {"type": "integer"},
+        "parts": {"type": "integer"}, "chat_id": {"type": "string"}, "via": {"type": "string"}},
+        "required": ["title", "text", "person"]}},
     {"name": "query_promise", "description": "Rows.", "inputSchema": {"type": "object", "properties": {
         "promise_id": {"type": "string"}, "write_to_graph": {"type": "boolean"}}, "required": ["promise_id"]}},
 ]
@@ -60,8 +64,9 @@ class FakeKea3(BaseHTTPRequestHandler):
             self.send_response(401)
             self.end_headers()
             return
-        body = json.dumps(GRAPH).encode()
-        self.send_response(200 if self.path == "/graph.json" else 404)
+        known = {"/graph.json": GRAPH, "/conversation/chat-1.json": CHAT}
+        body = json.dumps(known.get(self.path, {"error": "no such conversation"})).encode()
+        self.send_response(200 if self.path in known else 404)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -81,7 +86,22 @@ GRAPH = {"name": "Trajectories 3", "audience": "biologist",
                     "text": "kea:F26_PFC_2.0.0 (dataset)", "open": False}],
          "edges": [{"source": "Q1", "target": "kea:F26_PFC_2.0.0", "pred": "uses"}],
          "attention": [{"id": "Q1", "title": "Does Braak stage go with PIT?", "reasons": ["open objections: X1"]}],
-         "promises": []}
+         "promises": [],
+         "conversations": [{"id": "chat-1", "title": "Plaques and microglia", "person": "Josiah Carberry",
+                            "started": "2026-12-11T10:00:00Z", "characters": 5200, "complete": True,
+                            "capture_status": "done", "counts": {"captured": 3, "partly": 1, "missing": 2, "distorted": 0},
+                            "taken_up": False}]}
+CHAT = {"id": "chat-1", "title": "Plaques and microglia", "person": "Josiah Carberry", "saved_by": "claude",
+        "via": "hub", "started": "2026-12-11T10:00:00Z", "updated": "2026-12-11T10:20:00Z", "parts": 1,
+        "expected_parts": 1, "complete": True, "nodes": ["Q1"],
+        "text": "**Josiah Carberry:** is the donor the unit? <script>alert(1)</script>\n\n**Claude:** [add → P1]",
+        "capture_status": "done", "capture_handled": None, "capture_note": "",
+        "capture": {"summary": "Two points are missing.", "model": "claude-opus-5-5", "ended": "2026-12-11T10:25:00Z",
+                    "points": [{"said": "the donor is the unit", "who": "Josiah Carberry", "kind": "premise",
+                                "verdict": "missing", "nodes": [], "note": "no premise <b>"},
+                               {"said": "Braak goes with PIT", "who": "Claude", "kind": "question", "verdict": "captured",
+                                "nodes": ["Q1"], "note": ""}]},
+        "report": ""}
 
 
 @pytest.fixture()
@@ -211,9 +231,10 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     page = apex.get("/kea3")
     assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
     text = page.text
-    assert "<h1 class='page'>Trajectories 3</h1>" in text and "1 nodes and 1 links" in text
+    assert ">Trajectories 3</h1>" in text and "1 nodes and 1 links" in text
     assert "</script><b>" not in text.split("id='kea3-data'>", 1)[1].split("</script>", 1)[0]   # data cannot end the script
     assert "<td class='why'>open objections: X1</td>" in text and "/kea3/cytoscape.min.js" in text
+    assert "Needs a look · 1" in text and "Conversations · 1" in text and "id='k3-read' hidden" in text
     assert apex.get("/kea3/cytoscape.min.js").headers["content-type"].startswith("text/javascript")
     apex.cookies.clear()
     assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/auth/login"
@@ -228,7 +249,7 @@ def test_a_rating_or_comment_from_the_graph_page_is_the_signed_in_persons(demo, 
     token = conf["token"]
     assert conf["me"] == "Josiah Carberry" and conf["levels"]["1"] == "maybe"
     reply = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "support", "level": 4})
-    assert reply.json() == {"ok": True, "text": "You support Q1: 4 of 5 (quite sure)."}
+    assert reply.json() == {"ok": True, "text": "You support Q1: 4 of 5 (quite sure).", "id": None}
     assert FakeKea3.received[-1]["name"] == "react"
     assert FakeKea3.received[-1]["arguments"] == {"node_id": "Q1", "kind": "support", "person": "Josiah Carberry",
                                                   "text": "", "via": "web", "level": 4}
@@ -241,6 +262,52 @@ def test_a_rating_or_comment_from_the_graph_page_is_the_signed_in_persons(demo, 
         assert not answer["ok"] and says in answer["text"]
     forged = apex.post("/kea3/react", json={"token": "x", "node": "Q1", "kind": "support", "level": 3})
     assert forged.status_code == 403 and len(FakeKea3.received) == 3
+    assert "anchor" not in FakeKea3.received[-1]["arguments"]
+
+
+def test_a_note_on_one_passage_carries_its_words(demo, monkeypatch, upstream):
+    """A note left on a passage of a node sends the passage's words as the anchor (Kea 1.49); a support never does."""
+    _, apex = kea3_web(demo, monkeypatch, upstream)
+    page = apex.get("/kea3").text
+    token = json.loads(page.split("id='kea3-conf'>", 1)[1].split("</script>", 1)[0])["token"]
+    words = "Braak stage  goes\nwith PIT " + "x" * 500
+    answer = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "comment", "text": "Too strong",
+                                            "anchor": words}).json()
+    assert answer["ok"] and "changes that passage" in answer["text"]
+    sent = FakeKea3.received[-1]["arguments"]
+    assert sent["anchor"].startswith("Braak stage goes with PIT xx") and len(sent["anchor"]) == 400
+    apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "support", "level": 2, "anchor": "Braak"})
+    assert "anchor" not in FakeKea3.received[-1]["arguments"]
+
+
+def test_saved_conversations_and_their_check_are_on_the_hub(demo, monkeypatch, upstream):
+    """/kea3/chats lists the conversations Claude saved, /kea3/chat/<id> shows one with its capture check; the log
+    cannot inject HTML; an unknown one is a 404 (Kea 1.49)."""
+    _, apex = kea3_web(demo, monkeypatch, upstream)
+    listing = apex.get("/kea3/chats")
+    assert listing.status_code == 200 and "href='/kea3/chat/chat-1'>Plaques and microglia</a>" in listing.text
+    assert "<span class='v-missing'>2 missing</span>" in listing.text and "5 k characters" in listing.text
+    page = apex.get("/kea3/chat/chat-1")
+    assert page.status_code == 200 and "Two points are missing." in page.text
+    assert "Missing from the graph · 1" in page.text and "no premise &lt;b&gt;" in page.text
+    assert "<a href='/kea3#Q1'>Q1</a>" in page.text and "<script>alert" not in page.text
+    assert apex.get("/kea3/chat/chat-2").status_code == 404
+    assert apex.get("/kea3/chat/../graph.json").status_code == 404
+    apex.cookies.clear()
+    assert apex.get("/kea3/chat/chat-1", follow_redirects=False).headers["location"] == "/auth/login"
+
+
+def test_saving_a_conversation_through_the_link_is_the_link_persons(tmp_path, upstream):
+    """kea3_save_conversation is a write tool; the hub fills in the person, whatever the caller says (Kea 1.49)."""
+    the_hub, client = setup(tmp_path, upstream)
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark Fiers", projects=["demo"])
+    tools = names(client, token)
+    assert "person" not in tools["kea3_save_conversation"]["inputSchema"]["properties"]
+    call(client, token, "kea3_save_conversation", title="Talk", text="**J:** hi", person="someone else")
+    assert FakeKea3.received[-1]["arguments"]["person"] == "Mark Fiers"
+    assert FakeKea3.received[-1]["arguments"]["via"] == "hub"
+    reader, _ = mcp.Links(the_hub.folder).add("reader", False, 30, name="Mark Fiers", projects=["demo"])
+    assert "kea3_save_conversation" not in names(client, reader)
 
 
 def test_the_graph_page_works_from_the_keyboard_and_has_help(demo, monkeypatch, upstream):
@@ -249,12 +316,14 @@ def test_the_graph_page_works_from_the_keyboard_and_has_help(demo, monkeypatch, 
     _, apex = kea3_web(demo, monkeypatch, upstream)
     page = apex.get("/kea3").text
     for fragment in ("case 'ArrowRight': case 'd':", "case '1': case '2'", "case 'r':", "case '?':", "case '/':",
-                     "id='k3-help'", "<kbd>Space</kbd>", "/kea3/marked.min.js", "renderMarkdown(n.text)"):
+                     "case 'j':", "case 'c':", "id='k3-keys'", "<kbd>Enter</kbd>", "/kea3/marked.min.js",
+                     "renderMarkdown(n.text)", "id='k3-notes'", "id='k3-selnote'"):
         assert fragment in page, fragment
     assert apex.get("/kea3/marked.min.js").headers["content-type"].startswith("text/javascript")
     apex.cookies.clear()
     help_page = apex.get("/kea3/help")
     assert help_page.status_code == 200 and "Rating a node" in help_page.text and "<kbd>r</kbd>" in help_page.text
+    assert "<h2>Notes</h2>" in help_page.text and "<h2>Conversations</h2>" in help_page.text
 
 
 def test_the_graph_page_says_when_kea3_cannot_be_reached(demo, monkeypatch, upstream):
