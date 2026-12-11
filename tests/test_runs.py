@@ -39,6 +39,9 @@ def project_with_a_step(tmp_path: Path, pace: str = "free", command: str = "make
     git(tmp_path, "init", "-q")
     git(tmp_path, "config", "user.email", "test@example.org")
     git(tmp_path, "config", "user.name", "Test")
+    excludes = tmp_path.parent / f"{tmp_path.name}-excludes"         # not the developer's global ignore (data/ there
+    excludes.write_text("__pycache__/\n")                             # would hide the outputs)
+    git(tmp_path, "config", "core.excludesfile", str(excludes))
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-q", "-m", "start")
     return doc

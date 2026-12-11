@@ -1,0 +1,200 @@
+"""Kea3 through the hub's MCP link (Kea 1.46): calls forwarded live to Kea3 where the data is.
+
+Kea3 (/data/1/users/mark/kea3) is a research graph you talk to. It runs on the data machine and serves its tools
+as stateless JSON MCP over HTTP behind a bearer token (``kea3 mcp --http``), reachable from the hub over the
+Nebula mesh. The hub offers those tools on each person's MCP link as ``kea3_<tool>``, forwards every call and
+passes the answer back. It interprets nothing; it only decides who may use Kea3 and fills in who is speaking.
+
+Configuration: ``<hub folder>/kea3.yaml`` (mode 600), written by the hub's administrator::
+
+    url: http://10.42.0.3:8733/mcp     # Kea3's MCP address on the Nebula mesh
+    token_file: /path/to/kea3-token     # mode 600; the token travels only by scp, never by chat
+    project: kea                        # the hub project whose members may use Kea3
+    role: pi                            # the lowest role on that project that may (auditor < reviewer < pi < director)
+    title: Fiers lab (Kea3)
+
+Without the file the hub offers no Kea3 tools. A link that reads only gets Kea3's reading tools.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import yaml
+
+from . import accounts
+
+PREFIX = "kea3_"
+TIMEOUT_SECONDS = 60
+LIST_TIMEOUT_SECONDS = 5
+TOOLS_CACHE_SECONDS = 300
+# Kea3 tools that change the graph; a read-only link does not get them
+WRITE_TOOLS = {"add", "edit", "link", "promote", "start_review", "resolve_objection", "react", "comment_handled",
+               "add_result"}
+# reading tools with a flag that would write; forced off for a read-only link
+WRITE_FLAGS = {"query_promise": "write_to_graph", "find_entity": "add_to_graph"}
+
+STATUS_TOOL = {"name": PREFIX + "status", "description": "Kea3 (the lab's research graph) is configured on this hub "
+               "but cannot be reached now; this says why.", "inputSchema": {"type": "object", "properties": {}}}
+
+INSTRUCTIONS = (
+    " Kea3 (kea3_* tools, where this link offers them) is the lab's research graph: questions, hypotheses, premises, "
+    "caveats, decisions, surveys, tests and results. Call kea3_brief first: it gives the level to write at and the "
+    "working rules. Talk about the science and keep the graph in the background. Kea3 has no sign-offs; a person's "
+    "own statements (a premise they know, a decision they make) are added with their words as quote, and you never "
+    "put words in their mouth.")
+
+_cache: dict = {"tools": None, "time": 0.0, "error": ""}
+_lock = threading.Lock()
+
+
+class Refusal(ValueError):
+    """Said back to the person."""
+
+
+def settings(hub) -> dict | None:
+    """The Kea3 settings of this hub, or None when Kea3 is not configured."""
+    path = Path(hub.folder) / "kea3.yaml"
+    if not path.is_file():
+        return None
+    try:
+        loaded = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    if not loaded.get("url") or not loaded.get("token_file"):
+        return None
+    return loaded
+
+
+def _token(config: dict) -> str:
+    try:
+        return Path(config["token_file"]).read_text().strip()
+    except OSError:
+        raise Refusal("the hub cannot read Kea3's token file; the hub's administrator must check kea3.yaml") from None
+
+
+def allowed(server, config: dict | None = None) -> bool:
+    """May this link use Kea3? Its person needs the configured role on the configured hub project."""
+    config = config if config is not None else settings(server.hub)
+    if not config:
+        return False
+    project = str(config.get("project") or "")
+    if project not in server.hub.names():
+        return False
+    return accounts.rank(server.role(project)) >= accounts.rank(str(config.get("role") or "pi"))
+
+
+def _post(config: dict, message: dict, timeout: float) -> dict:
+    request = urllib.request.Request(
+        str(config["url"]), data=json.dumps(message).encode(), method="POST",
+        headers={"Authorization": f"Bearer {_token(config)}", "Content-Type": "application/json",
+                 "Accept": "application/json, text/event-stream"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode())
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            raise Refusal("Kea3 refused the hub's token; the token file on the hub and on the data machine differ") from None
+        raise Refusal(f"Kea3 answered HTTP {error.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        raise Refusal(f"Kea3 cannot be reached from the hub ({reason}); the data machine or the Nebula link may be "
+                      "down") from None
+    except ValueError:
+        raise Refusal("Kea3 answered something that is not JSON") from None
+
+
+def upstream_tools(config: dict) -> list[dict]:
+    """Kea3's own tool list, cached for a few minutes; the last good list when Kea3 cannot be reached."""
+    with _lock:
+        fresh = _cache["tools"] is not None and time.time() - _cache["time"] < TOOLS_CACHE_SECONDS
+        if fresh:
+            return _cache["tools"]
+    try:
+        answer = _post(config, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, LIST_TIMEOUT_SECONDS)
+        tools = (answer.get("result") or {}).get("tools") or []
+        with _lock:
+            _cache.update(tools=tools, time=time.time(), error="")
+        return tools
+    except Refusal as refusal:
+        with _lock:
+            _cache["error"] = str(refusal)
+            return _cache["tools"] or []
+
+
+def tools_for(server, sign: bool) -> list[dict]:
+    """The kea3_* tools this link offers (none when Kea3 is not configured or the person may not use it)."""
+    config = settings(server.hub)
+    if not config or not allowed(server, config):
+        return []
+    upstream = upstream_tools(config)
+    if not upstream:
+        return [STATUS_TOOL]
+    offered = []
+    for tool in upstream:
+        name = str(tool.get("name") or "")
+        if not name or (not sign and name in WRITE_TOOLS):
+            continue
+        schema = json.loads(json.dumps(tool.get("inputSchema") or {"type": "object", "properties": {}}))
+        properties = schema.get("properties") or {}
+        speaks = "person" in properties
+        for hidden in ("person", "via"):      # the hub fills these in from the link
+            properties.pop(hidden, None)
+        if not sign and name in WRITE_FLAGS:
+            properties.pop(WRITE_FLAGS[name], None)
+        schema["required"] = [key for key in schema.get("required") or [] if key in properties]
+        description = "Kea3: " + str(tool.get("description") or "")
+        if speaks:
+            description += (" The hub fills in who is speaking: pass quote (the person's own words) when it is the "
+                            "person's statement or reaction; without quote it is recorded as yours.")
+        offered.append({"name": PREFIX + name, "description": description,
+                        "inputSchema": schema})
+    return offered
+
+
+def call(server, tool: str, args: dict) -> str:
+    """Forward one kea3_* call; the person speaking is the link's person, never what the caller says."""
+    config = settings(server.hub)
+    if not config:
+        raise Refusal("Kea3 is not configured on this hub")
+    if not allowed(server, config):
+        raise Refusal(f"this link may not use Kea3 (it needs the role {config.get('role') or 'pi'} on "
+                      f"{config.get('project')})")
+    name = tool[len(PREFIX):]
+    if name == "status":
+        upstream_tools(config)
+        return _cache["error"] or "Kea3 can be reached."
+    if name in WRITE_TOOLS and not server.link.get("sign"):
+        raise Refusal("this link reads only")
+    upstream = {str(item.get("name")): item for item in upstream_tools(config)}
+    properties = ((upstream.get(name) or {}).get("inputSchema") or {}).get("properties") or {}
+    arguments = {key: value for key, value in (args or {}).items() if key not in ("person", "via")}
+    if "person" in properties and (name == "react" or args.get("quote") or args.get("person")):
+        arguments["person"] = server.author()  # a person's words are always the link's person's
+    if "via" in properties:
+        arguments["via"] = "voice"
+    if not server.link.get("sign") and name in WRITE_FLAGS:
+        arguments[WRITE_FLAGS[name]] = False
+    answer = _post(config, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": name, "arguments": arguments}}, TIMEOUT_SECONDS)
+    if "error" in answer:
+        raise Refusal(str((answer["error"] or {}).get("message") or "Kea3 refused the call"))
+    result = answer.get("result") or {}
+    text = "\n".join(str(block.get("text") or "") for block in result.get("content") or [] if block.get("type") == "text")
+    if result.get("isError"):
+        raise Refusal(text.replace(f"Error executing tool {name}: ", "") or "Kea3 refused the call")
+    return text
+
+
+def project_lines(server) -> list[str]:
+    """The line list_projects adds when this link may use Kea3."""
+    config = settings(server.hub)
+    if not config or not allowed(server, config):
+        return []
+    title = config.get("title") or "the lab's research graph"
+    return [f"Kea3: {title} (use the kea3_* tools; start with kea3_brief)"]
