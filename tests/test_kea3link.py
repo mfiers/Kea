@@ -74,10 +74,11 @@ class FakeKea3(BaseHTTPRequestHandler):
 GRAPH = {"name": "Trajectories 3", "audience": "biologist",
          "nodes": [{"id": "Q1", "kind": "question", "title": "Does Braak stage go with PIT? </script><b>", "status": "open",
                     "entity": False, "tags": [], "weight": 2, "flags": ["open objections: X1"], "standing": "",
-                    "label": "", "text": "Q1 (question, open): Does Braak stage go with PIT?", "score": {}, "open": False},
+                    "label": "", "text": "## Q1 · Does Braak stage go with PIT?", "open": False,
+                    "people": {"supporters": 1, "mean_level": 4, "rejects": 0, "stances": [{"person": "Josiah Carberry", "kind": "support", "level": 4}]}},
                    {"id": "kea:F26_PFC_2.0.0", "kind": "dataset", "title": "F26/PFC 2.0.0", "status": "open",
                     "entity": True, "tags": [], "weight": 0, "flags": [], "standing": "", "label": "",
-                    "text": "kea:F26_PFC_2.0.0 (dataset)", "score": {}, "open": False}],
+                    "text": "kea:F26_PFC_2.0.0 (dataset)", "open": False}],
          "edges": [{"source": "Q1", "target": "kea:F26_PFC_2.0.0", "pred": "uses"}],
          "attention": [{"id": "Q1", "title": "Does Braak stage go with PIT?", "reasons": ["open objections: X1"]}],
          "promises": []}
@@ -210,7 +211,7 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     page = apex.get("/kea3")
     assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
     text = page.text
-    assert "<h1 class='page'>Trajectories 3</h1>" in text and "1 nodes, 1 links" in text
+    assert "<h1 class='page'>Trajectories 3</h1>" in text and "1 nodes and 1 links" in text
     assert "</script><b>" not in text.split("id='kea3-data'>", 1)[1].split("</script>", 1)[0]   # data cannot end the script
     assert "<td class='why'>open objections: X1</td>" in text and "/kea3/cytoscape.min.js" in text
     assert apex.get("/kea3/cytoscape.min.js").headers["content-type"].startswith("text/javascript")
@@ -218,23 +219,42 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/auth/login"
 
 
-def test_a_reaction_from_the_graph_page_is_the_signed_in_persons(demo, monkeypatch, upstream):
-    """Like and comment go to Kea3 as the account's name, via web; they need the page's token; an empty comment and
-    a Kea3 refusal come back as sentences (Kea 1.47)."""
-    import re
+def test_a_rating_or_comment_from_the_graph_page_is_the_signed_in_persons(demo, monkeypatch, upstream):
+    """Support with a level, reject with a reason and comments go to Kea3 as the account's name, via web; they need
+    the page's token; a missing level or reason comes back as a sentence (Kea 1.48)."""
     _, apex = kea3_web(demo, monkeypatch, upstream)
-    token = json.loads(re.search(r"TOKEN = (\"[^\"]+\")", apex.get("/kea3").text).group(1))
-    reply = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "comment", "text": "Not what I meant"})
-    assert reply.json() == {"ok": True, "text": "Sent; Claude takes the comment up in the next conversation."}
-    arguments = FakeKea3.received[-1]["arguments"]
+    page = apex.get("/kea3").text
+    conf = json.loads(page.split("id='kea3-conf'>", 1)[1].split("</script>", 1)[0])
+    token = conf["token"]
+    assert conf["me"] == "Josiah Carberry" and conf["levels"]["1"] == "maybe"
+    reply = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "support", "level": 4})
+    assert reply.json() == {"ok": True, "text": "You support Q1: 4 of 5 (quite sure)."}
     assert FakeKea3.received[-1]["name"] == "react"
-    assert arguments == {"node_id": "Q1", "kind": "comment", "person": "Josiah Carberry", "text": "Not what I meant",
-                         "via": "web"}
-    assert apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "like"}).json()["ok"]
-    empty = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "comment", "text": " "}).json()
-    assert not empty["ok"] and "write the comment first" in empty["text"]
-    forged = apex.post("/kea3/react", json={"token": "x", "node": "Q1", "kind": "like"})
-    assert forged.status_code == 403 and len(FakeKea3.received) == 2
+    assert FakeKea3.received[-1]["arguments"] == {"node_id": "Q1", "kind": "support", "person": "Josiah Carberry",
+                                                  "text": "", "via": "web", "level": 4}
+    reject = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "reject", "text": "Circular"}).json()
+    assert reject["ok"] and FakeKea3.received[-1]["arguments"]["text"] == "Circular"
+    assert apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "comment", "text": "Why?"}).json()["ok"]
+    for bad, says in (({"kind": "support"}, "level from 1"), ({"kind": "support", "level": 9}, "level from 1"),
+                      ({"kind": "reject", "text": " "}, "say why"), ({"kind": "like"}, "unknown reaction")):
+        answer = apex.post("/kea3/react", json={"token": token, "node": "Q1", **bad}).json()
+        assert not answer["ok"] and says in answer["text"]
+    forged = apex.post("/kea3/react", json={"token": "x", "node": "Q1", "kind": "support", "level": 3})
+    assert forged.status_code == 403 and len(FakeKea3.received) == 3
+
+
+def test_the_graph_page_works_from_the_keyboard_and_has_help(demo, monkeypatch, upstream):
+    """Keys like Kea 1's graph (arrows, Space, /, ?, f) plus 1-5, r and c for ratings; the help overlay and the help
+    page list them; node texts are rendered from Markdown with the hub's own copy of marked (Kea 1.48)."""
+    _, apex = kea3_web(demo, monkeypatch, upstream)
+    page = apex.get("/kea3").text
+    for fragment in ("case 'ArrowRight': case 'd':", "case '1': case '2'", "case 'r':", "case '?':", "case '/':",
+                     "id='k3-help'", "<kbd>Space</kbd>", "/kea3/marked.min.js", "renderMarkdown(n.text)"):
+        assert fragment in page, fragment
+    assert apex.get("/kea3/marked.min.js").headers["content-type"].startswith("text/javascript")
+    apex.cookies.clear()
+    help_page = apex.get("/kea3/help")
+    assert help_page.status_code == 200 and "Rating a node" in help_page.text and "<kbd>r</kbd>" in help_page.text
 
 
 def test_the_graph_page_says_when_kea3_cannot_be_reached(demo, monkeypatch, upstream):

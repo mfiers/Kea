@@ -220,17 +220,28 @@ def graph(config: dict) -> dict:
         raise Refusal("Kea3 answered something that is not JSON") from None
 
 
-WEB_REACTIONS = ("like", "dislike", "comment")
+WEB_REACTIONS = ("support", "reject", "comment")
 
 
-def react_web(config: dict, person: str, node_id: str, kind: str, text: str) -> str:
-    """A signed-in reader's like, dislike or comment from the hub's graph page, recorded as theirs (via web)."""
+def react_web(config: dict, person: str, node_id: str, kind: str, text: str, level=None) -> str:
+    """A signed-in reader's support (level 1 maybe .. 5 certain), reject (with the reason) or comment from the hub's
+    graph page, recorded as theirs (via web)."""
     if kind not in WEB_REACTIONS:
         raise Refusal("unknown reaction")
-    if kind == "comment" and not text.strip():
-        raise Refusal("write the comment first")
-    answer = _post(config, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "react", "arguments": {
-        "node_id": node_id, "kind": kind, "person": person, "text": text.strip(), "via": "web"}}}, TIMEOUT_SECONDS)
+    if kind == "support":
+        try:
+            level = int(level)
+        except (TypeError, ValueError):
+            level = 0
+        if level not in range(1, 6):
+            raise Refusal("support needs a level from 1 (maybe) to 5 (certain)")
+    elif not text.strip():
+        raise Refusal("write the comment first" if kind == "comment" else "say why you reject it")
+    arguments = {"node_id": node_id, "kind": kind, "person": person, "text": text.strip(), "via": "web"}
+    if kind == "support":
+        arguments["level"] = level
+    answer = _post(config, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": "react", "arguments": arguments}}, TIMEOUT_SECONDS)
     if "error" in answer:
         raise Refusal(str((answer["error"] or {}).get("message") or "Kea3 refused it"))
     result = answer.get("result") or {}

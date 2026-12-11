@@ -96,6 +96,7 @@ from kea.feedback import accounts, agent, attachments, cycle, kea2link, kea2web,
 
 LOGO_FILE = Path(__file__).resolve().parent.parent / "docsite" / "static" / "kea-head-128.png"
 CYTOSCAPE_FILE = LOGO_FILE.parent / "cytoscape.min.js"
+MARKED_FILE = Path(__file__).resolve().parent / "static" / "marked-12.0.2.min.js"
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 # names a new project may not take: they are (or may become) hub addresses on the apex or as subdomains
@@ -636,6 +637,17 @@ class HubApp:
                                             kea2_match.group(3) or "")
             await response(scope, receive, send)
             return
+        if path == "/kea3/help":
+            settings = self.hub.settings()
+            signed_in = bool(self.apex_session(Request(scope, receive))) if accounts.orcid_settings() else False
+            domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
+            await HTMLResponse(kea3web.help_page(str(settings.get("title") or "Kea hub"), domain, signed_in),
+                               headers={"Cache-Control": "no-store"})(scope, receive, send)
+            return
+        if path == "/kea3/marked.min.js":
+            await FileResponse(MARKED_FILE, media_type="text/javascript",
+                               headers={"Cache-Control": "public, max-age=86400"})(scope, receive, send)
+            return
         if path in ("/kea3", "/kea3/", "/kea3/react"):
             response = await self.kea3_page(Request(scope, receive), path.rstrip("/"))
             await response(scope, receive, send)
@@ -908,14 +920,14 @@ class HubApp:
                 return JSONResponse({"ok": False, "text": "This page was open too long or came from elsewhere; nothing "
                                                           "was sent. Reload it and try again."}, status_code=403)
             kind = str(form.get("kind") or "")
+            node = str(form.get("node") or "")
             try:
-                kea3link.react_web(config, account_name or orcid, str(form.get("node") or ""), kind,
-                                   str(form.get("text") or ""))
+                kea3link.react_web(config, account_name or orcid, node, kind, str(form.get("text") or ""),
+                                   form.get("level"))
             except kea3link.Refusal as refusal:
                 return JSONResponse({"ok": False, "text": f"Not sent: {refusal}."})
-            log.info("kea3 %s on %s by %s", kind, form.get("node"), orcid)
-            return JSONResponse({"ok": True, "text": "Sent; Claude takes the comment up in the next conversation."
-                                 if kind == "comment" else "Noted."})
+            log.info("kea3 %s on %s by %s", kind, node, orcid)
+            return JSONResponse({"ok": True, "text": kea3web.sent_text(kind, node, form.get("level"))})
         settings = self.hub.settings()
         title = str(settings.get("title") or "Kea hub")
         domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
