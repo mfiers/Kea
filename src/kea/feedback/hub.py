@@ -92,9 +92,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from kea.feedback import accounts, agent, attachments, cycle, kea2link, kea2web, landing, mcp, server, store
+from kea.feedback import accounts, agent, attachments, cycle, kea2link, kea2web, kea3link, kea3web, landing, mcp, server, store
 
 LOGO_FILE = Path(__file__).resolve().parent.parent / "docsite" / "static" / "kea-head-128.png"
+CYTOSCAPE_FILE = LOGO_FILE.parent / "cytoscape.min.js"
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 # names a new project may not take: they are (or may become) hub addresses on the apex or as subdomains
@@ -635,6 +636,14 @@ class HubApp:
                                             kea2_match.group(3) or "")
             await response(scope, receive, send)
             return
+        if path in ("/kea3", "/kea3/", "/kea3/react"):
+            response = await self.kea3_page(Request(scope, receive), path.rstrip("/"))
+            await response(scope, receive, send)
+            return
+        if path == "/kea3/cytoscape.min.js":
+            await FileResponse(CYTOSCAPE_FILE, media_type="text/javascript",
+                               headers={"Cache-Control": "public, max-age=86400"})(scope, receive, send)
+            return
         if path == "/help":
             settings = self.hub.settings()
             request = Request(scope, receive)
@@ -804,7 +813,9 @@ class HubApp:
                 public.append(self.project_row(name))
         person = {"orcid": orcid, "name": user.get("name", ""), "status": user.get("status", "")}
         kea2_rows = kea2link.rows_for(self.hub, [row["name"] for row in rows if not row.get("pending")])
-        return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout", kea2_rows),
+        config = self.kea3_settings_for(orcid)
+        kea3_title = str(config.get("title") or "Kea3") if config else ""
+        return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout", kea2_rows, kea3_title),
                             headers=headers)
 
     def kea2_account(self, request: Request, project: str, name: str) -> tuple[str, str, str] | Response:
@@ -853,6 +864,70 @@ class HubApp:
         return HTMLResponse(kea2web.page(str(settings.get("title") or "Kea hub"), domain, account_name or orcid, data,
                                          token, role, "/auth/logout", banner),
                             headers={"Cache-Control": "no-store"})
+
+    def kea3_settings_for(self, orcid: str) -> dict | None:
+        """kea3.yaml when this account may open Kea3: the role it names, or higher, on its project (as the MCP link)."""
+        config = kea3link.settings(self.hub)
+        project = str((config or {}).get("project") or "")
+        if not config or not NAME.match(project) or self.hub.config(project) is None:
+            return None
+        role = self.accounts.role(orcid, project)
+        return config if role and accounts.rank(role) >= accounts.rank(str(config.get("role") or "pi")) else None
+
+    def kea3_account(self, request: Request) -> tuple[str, str, dict] | Response:
+        """(orcid, name, settings) of a signed-in account that may open Kea3 (the role kea3.yaml names, on its
+        project; the same rule as the MCP link), or the response that says no."""
+        session = self.apex_session(request) if accounts.orcid_settings() else None
+        if not session:
+            return RedirectResponse("/auth/login", status_code=303)
+        orcid = str(session["orcid"])
+        config = self.kea3_settings_for(orcid)
+        if not config:
+            return PlainTextResponse("no Kea3 here", status_code=404)
+        user = self.accounts.users().get(orcid) or {}
+        return orcid, str(user.get("name") or ""), config
+
+    async def kea3_page(self, request: Request, path: str) -> Response:
+        """https://<domain>/kea3: Kea3's graph, fetched live, to look at; POST /kea3/react: a like, dislike or comment
+        on one node, recorded as the signed-in person's (Kea 1.47)."""
+        who = self.kea3_account(request)
+        if isinstance(who, Response):
+            return who
+        orcid, account_name, config = who
+        if path == "/kea3/react":
+            if request.method != "POST":
+                return RedirectResponse("/kea3", status_code=303)
+            try:
+                form = await request.json()
+            except ValueError:
+                form = None
+            if not isinstance(form, dict):
+                return JSONResponse({"ok": False, "text": "Not sent: the request was not understood."}, status_code=400)
+            ticket = self.accounts.verify(str(form.get("token") or ""), "kea3form")
+            if not ticket or ticket.get("orcid") != orcid:
+                return JSONResponse({"ok": False, "text": "This page was open too long or came from elsewhere; nothing "
+                                                          "was sent. Reload it and try again."}, status_code=403)
+            kind = str(form.get("kind") or "")
+            try:
+                kea3link.react_web(config, account_name or orcid, str(form.get("node") or ""), kind,
+                                   str(form.get("text") or ""))
+            except kea3link.Refusal as refusal:
+                return JSONResponse({"ok": False, "text": f"Not sent: {refusal}."})
+            log.info("kea3 %s on %s by %s", kind, form.get("node"), orcid)
+            return JSONResponse({"ok": True, "text": "Sent; Claude takes the comment up in the next conversation."
+                                 if kind == "comment" else "Noted."})
+        settings = self.hub.settings()
+        title = str(settings.get("title") or "Kea hub")
+        domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
+        headers = {"Cache-Control": "no-store"}
+        try:
+            graph = kea3link.graph(config)
+        except kea3link.Refusal as refusal:
+            return HTMLResponse(kea3web.problem_page(title, domain, account_name or orcid, str(refusal), "/auth/logout"),
+                                status_code=503, headers=headers)
+        token = kea3web.form_token(self.accounts, orcid)
+        return HTMLResponse(kea3web.page(title, domain, account_name or orcid, graph, token, "/auth/logout"),
+                            headers=headers)
 
     async def apex_auth(self, path: str, request: Request):
         settings = accounts.orcid_settings()

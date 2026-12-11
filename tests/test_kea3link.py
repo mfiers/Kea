@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 
 from kea.feedback import hub, kea3link, mcp
 
+from test_hub import demo  # noqa: F401  (fixture)
 from test_mcp import call, rpc
 
 TOKEN = "s3cret-token"
@@ -54,8 +55,32 @@ class FakeKea3(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_GET(self):
+        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            self.send_response(401)
+            self.end_headers()
+            return
+        body = json.dumps(GRAPH).encode()
+        self.send_response(200 if self.path == "/graph.json" else 404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, *args):
         pass
+
+
+GRAPH = {"name": "Trajectories 3", "audience": "biologist",
+         "nodes": [{"id": "Q1", "kind": "question", "title": "Does Braak stage go with PIT? </script><b>", "status": "open",
+                    "entity": False, "tags": [], "weight": 2, "flags": ["open objections: X1"], "standing": "",
+                    "label": "", "text": "Q1 (question, open): Does Braak stage go with PIT?", "score": {}, "open": False},
+                   {"id": "kea:F26_PFC_2.0.0", "kind": "dataset", "title": "F26/PFC 2.0.0", "status": "open",
+                    "entity": True, "tags": [], "weight": 0, "flags": [], "standing": "", "label": "",
+                    "text": "kea:F26_PFC_2.0.0 (dataset)", "score": {}, "open": False}],
+         "edges": [{"source": "Q1", "target": "kea:F26_PFC_2.0.0", "pred": "uses"}],
+         "attention": [{"id": "Q1", "title": "Does Braak stage go with PIT?", "reasons": ["open objections: X1"]}],
+         "promises": []}
 
 
 @pytest.fixture()
@@ -152,3 +177,68 @@ def test_kea3_down_or_a_wrong_token_is_said_plainly(tmp_path, upstream):
     assert "kea3_show" in names(client, token)
     text, failed = call(client, token, "kea3_show", node_id="Q1")
     assert failed and "cannot be reached" in text
+
+
+def kea3_web(demo, monkeypatch, upstream, role="pi"):
+    """The demo hub with ORCID sign-in, Kea3 configured for demo (role pi), and a signed-in reader with the role given."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from test_hub import hub_with_orcid
+
+    orcid = "0000-0002-1825-0097"
+    the_hub, app, apex = hub_with_orcid(demo, monkeypatch, orcid)
+    token_file = the_hub.folder / "kea3-token"
+    token_file.write_text(TOKEN)
+    (the_hub.folder / "kea3.yaml").write_text(yaml.safe_dump(
+        {"url": upstream, "token_file": str(token_file), "project": "demo", "role": "pi", "title": "Lab graph"}))
+    start = apex.get("/auth/login", follow_redirects=False)
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    apex.get("/auth/orcid/callback", params={"code": "c1", "state": state}, follow_redirects=False)
+    if role:
+        assert hub.main(["--dir", str(the_hub.folder), "users", "approve", orcid, role, "--project", "demo"]) == 0
+    return the_hub, apex
+
+
+def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, upstream):
+    """/kea3: signed in with the role kea3.yaml names gets the graph, fetched live, laid out in lanes; the front page
+    links to it; below the role, nothing; not signed in, the sign-in (Kea 1.47)."""
+    the_hub, apex = kea3_web(demo, monkeypatch, upstream, role="reviewer")
+    assert apex.get("/kea3").status_code == 404 and "Kea3" not in apex.get("/").text
+    assert hub.main(["--dir", str(the_hub.folder), "users", "approve", "0000-0002-1825-0097", "pi", "--project",
+                     "demo"]) == 0
+    assert "href='/kea3'>Lab graph</a>" in apex.get("/").text
+    page = apex.get("/kea3")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    text = page.text
+    assert "<h1 class='page'>Trajectories 3</h1>" in text and "1 nodes, 1 links" in text
+    assert "</script><b>" not in text.split("id='kea3-data'>", 1)[1].split("</script>", 1)[0]   # data cannot end the script
+    assert "<td class='why'>open objections: X1</td>" in text and "/kea3/cytoscape.min.js" in text
+    assert apex.get("/kea3/cytoscape.min.js").headers["content-type"].startswith("text/javascript")
+    apex.cookies.clear()
+    assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/auth/login"
+
+
+def test_a_reaction_from_the_graph_page_is_the_signed_in_persons(demo, monkeypatch, upstream):
+    """Like and comment go to Kea3 as the account's name, via web; they need the page's token; an empty comment and
+    a Kea3 refusal come back as sentences (Kea 1.47)."""
+    import re
+    _, apex = kea3_web(demo, monkeypatch, upstream)
+    token = json.loads(re.search(r"TOKEN = (\"[^\"]+\")", apex.get("/kea3").text).group(1))
+    reply = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "comment", "text": "Not what I meant"})
+    assert reply.json() == {"ok": True, "text": "Sent; Claude takes the comment up in the next conversation."}
+    arguments = FakeKea3.received[-1]["arguments"]
+    assert FakeKea3.received[-1]["name"] == "react"
+    assert arguments == {"node_id": "Q1", "kind": "comment", "person": "Josiah Carberry", "text": "Not what I meant",
+                         "via": "web"}
+    assert apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "like"}).json()["ok"]
+    empty = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "comment", "text": " "}).json()
+    assert not empty["ok"] and "write the comment first" in empty["text"]
+    forged = apex.post("/kea3/react", json={"token": "x", "node": "Q1", "kind": "like"})
+    assert forged.status_code == 403 and len(FakeKea3.received) == 2
+
+
+def test_the_graph_page_says_when_kea3_cannot_be_reached(demo, monkeypatch, upstream):
+    the_hub, apex = kea3_web(demo, monkeypatch, "http://127.0.0.1:9/mcp")
+    page = apex.get("/kea3")
+    assert page.status_code == 503 and "cannot be reached" in page.text
+    assert kea3link.graph_url({"url": "http://10.42.0.3:8733/mcp"}) == "http://10.42.0.3:8733/graph.json"

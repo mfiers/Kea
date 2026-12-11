@@ -181,8 +181,9 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
 
 
 def reader_page(hub_title: str, domain: str, person: dict, rows: list[dict], public_rows: list[dict],
-                sign_out_url: str, kea2_rows: list[dict] | None = None) -> str:
-    """The apex for a signed-in reader. person: {orcid, name, status}."""
+                sign_out_url: str, kea2_rows: list[dict] | None = None, kea3_title: str = "") -> str:
+    """The apex for a signed-in reader. person: {orcid, name, status}. kea3_title: Kea3's name when the reader may
+    open its graph (/kea3)."""
     orcid = person.get("orcid", "")
     name = person.get("name") or orcid
     status = person.get("status", "")
@@ -215,6 +216,11 @@ def reader_page(hub_title: str, domain: str, person: dict, rows: list[dict], pub
                      f"<tbody>{''.join(body)}</tbody></table></div>")
     else:
         parts.append("<p class='empty'>No project gives you a role yet.</p>")
+    if kea3_title:
+        parts.append("<h2>Kea3</h2>")
+        parts.append(f"<div class='scroll'><table><tbody><tr><td><a href='/kea3'>{_esc(kea3_title)}</a><span class='sub'>"
+                     "the research graph you talk to by voice or chat; the page shows it to look at</span></td></tr>"
+                     "</tbody></table></div>")
     if kea2_rows:
         parts.append("<h2>Kea2 projects</h2>")
         body = "".join(f"<tr><td><a href='{_esc(row['url'])}'>{_esc(row['title'])}</a><span class='sub'>{_esc(row['name'])}"

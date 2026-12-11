@@ -14,6 +14,9 @@ Configuration: ``<hub folder>/kea3.yaml`` (mode 600), written by the hub's admin
     title: Fiers lab (Kea3)
 
 Without the file the hub offers no Kea3 tools. A link that reads only gets Kea3's reading tools.
+
+The graph page (``/kea3``, kea3web.py, Kea 1.47) reads Kea3's whole graph from ``GET /graph.json`` next to the MCP
+address (or ``graph_url``), with the same token, and sends a reader's likes and comments through Kea3's react tool.
 """
 
 from __future__ import annotations
@@ -189,6 +192,52 @@ def call(server, tool: str, args: dict) -> str:
     if result.get("isError"):
         raise Refusal(text.replace(f"Error executing tool {name}: ", "") or "Kea3 refused the call")
     return text
+
+
+def graph_url(config: dict) -> str:
+    """Where Kea3 serves its whole graph (``graph_url`` in kea3.yaml, else next to the MCP address)."""
+    if config.get("graph_url"):
+        return str(config["graph_url"])
+    base = str(config["url"]).rstrip("/")
+    return (base[:-len("/mcp")] if base.endswith("/mcp") else base) + "/graph.json"
+
+
+def graph(config: dict) -> dict:
+    """The whole graph from Kea3 (nodes with standing, flags, weight and text; edges; what needs a look)."""
+    request = urllib.request.Request(graph_url(config), headers={"Authorization": f"Bearer {_token(config)}"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            return json.loads(response.read().decode())
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            raise Refusal("Kea3 refused the hub's token; the token file on the hub and on the data machine differ") from None
+        raise Refusal(f"Kea3 answered HTTP {error.code}; its graph view may need a newer Kea3") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        raise Refusal(f"Kea3 cannot be reached from the hub ({reason}); the data machine or the Nebula link may be "
+                      "down") from None
+    except ValueError:
+        raise Refusal("Kea3 answered something that is not JSON") from None
+
+
+WEB_REACTIONS = ("like", "dislike", "comment")
+
+
+def react_web(config: dict, person: str, node_id: str, kind: str, text: str) -> str:
+    """A signed-in reader's like, dislike or comment from the hub's graph page, recorded as theirs (via web)."""
+    if kind not in WEB_REACTIONS:
+        raise Refusal("unknown reaction")
+    if kind == "comment" and not text.strip():
+        raise Refusal("write the comment first")
+    answer = _post(config, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "react", "arguments": {
+        "node_id": node_id, "kind": kind, "person": person, "text": text.strip(), "via": "web"}}}, TIMEOUT_SECONDS)
+    if "error" in answer:
+        raise Refusal(str((answer["error"] or {}).get("message") or "Kea3 refused it"))
+    result = answer.get("result") or {}
+    text_out = "\n".join(str(block.get("text") or "") for block in result.get("content") or [])
+    if result.get("isError"):
+        raise Refusal(text_out.replace("Error executing tool react: ", "") or "Kea3 refused it")
+    return text_out
 
 
 def project_lines(server) -> list[str]:
