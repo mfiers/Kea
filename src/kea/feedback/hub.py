@@ -648,6 +648,15 @@ class HubApp:
             await FileResponse(MARKED_FILE, media_type="text/javascript",
                                headers={"Cache-Control": "public, max-age=86400"})(scope, receive, send)
             return
+        if upload_match := re.match(r"^/kea3/upload/([A-Za-z0-9_-]{20,64})$", path):
+            # a one-time upload link Kea3 gave the chat agent; its sandbox has no session, the link is the permission
+            response = await self.kea3_upload(Request(scope, receive), upload_match.group(1))
+            await response(scope, receive, send)
+            return
+        if file_match := re.match(r"^/kea3/file/(A\d{1,9})$", path):
+            response = await self.kea3_file(Request(scope, receive), file_match.group(1))
+            await response(scope, receive, send)
+            return
         if path in ("/kea3", "/kea3/", "/kea3/react", "/kea3/chats") or re.match(r"^/kea3/chat/chat-\d{1,9}$", path):
             response = await self.kea3_page(Request(scope, receive), path.rstrip("/"))
             await response(scope, receive, send)
@@ -898,6 +907,49 @@ class HubApp:
             return PlainTextResponse("no Kea3 here", status_code=404)
         user = self.accounts.users().get(orcid) or {}
         return orcid, str(user.get("name") or ""), config
+
+    async def kea3_upload(self, request: Request, ticket: str) -> Response:
+        """PUT /kea3/upload/<ticket>: a file from the chat agent's sandbox, passed on to Kea3 (Kea 1.50). Kea3 checks
+        the ticket (one use, an hour, one size and hash) and its size limit; the hub caps the body first."""
+        if request.method not in ("PUT", "POST"):
+            return PlainTextResponse("send the file with PUT (curl -T FILE URL)\n", status_code=405)
+        config = kea3link.settings(self.hub)
+        if not config:
+            return PlainTextResponse("no Kea3 here\n", status_code=404)
+        chunks, total = [], 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > kea3link.UPLOAD_MAX_BYTES:
+                return PlainTextResponse("too large for the hub; attach it by location, size and hash instead\n",
+                                         status_code=413)
+            chunks.append(chunk)
+        status, text = await asyncio.to_thread(kea3link.upload, config, ticket, b"".join(chunks))
+        log.info("kea3 upload %s: %s bytes, HTTP %s", ticket[:6], total, status)
+        return PlainTextResponse(text, status_code=status)
+
+    async def kea3_file(self, request: Request, artefact_id: str) -> Response:
+        """GET /kea3/file/A<n>: one of Kea3's files, for a signed-in person who may open Kea3 (Kea 1.50). Images and
+        PDFs open in the browser, everything else downloads; nothing in a file can run on the hub's pages."""
+        who = self.kea3_account(request)
+        if isinstance(who, Response):
+            return who
+        _, _, config = who
+        try:
+            data, media_type, name = await asyncio.to_thread(kea3link.file, config, artefact_id)
+        except kea3link.Refusal as refusal:
+            return PlainTextResponse(str(refusal), status_code=404)
+        media_type = media_type.split(";")[0].strip().lower()
+        inline = media_type in ("image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/pdf")
+        text_types = ("text/plain", "text/csv", "text/tab-separated-values", "text/markdown", "application/json")
+        if not inline and media_type not in text_types:
+            media_type = "application/octet-stream"   # HTML and anything else that could run: download only
+        if media_type in text_types:
+            media_type += "; charset=utf-8"
+        safe_name = re.sub(r"[^A-Za-z0-9._ -]", "_", name)[:120] or artefact_id
+        return Response(data, media_type=media_type, headers={
+            "Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{safe_name}"',
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300",
+            "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"})
 
     async def kea3_page(self, request: Request, path: str) -> Response:
         """https://<domain>/kea3: Kea3's graph, fetched live, to look at and read; POST /kea3/react: a rating or a

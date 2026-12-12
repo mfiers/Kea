@@ -90,6 +90,9 @@ line-height:1.65;color:#1d2330}
 .k3 .md th,.k3 .md td{border:1px solid var(--line);padding:4px 9px;text-align:left;vertical-align:top}
 .k3 .md code{background:#eef0f4;padding:1px 4px;border-radius:4px;font-size:14px}
 .k3 .md input[type=checkbox]{margin-right:6px}
+.k3 .md .files{margin-top:22px;border-top:1px solid var(--line)}.k3 .md .files h3{margin-top:14px}
+.k3 .md figure{margin:14px 0}.k3 .md figure img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:#fff}
+.k3 .md figcaption{font-size:14px;color:#4a5160;margin-top:4px}.k3 .md .file{margin:8px 0}.k3 .md .file small{color:#5c6370}
 .k3 .md:focus{outline:none}
 .k3 .blk{border-radius:4px;transition:background .12s;scroll-margin:90px}
 .k3 .blk.noted{background:#fff7dc;box-shadow:-10px 0 0 #fff7dc,10px 0 0 #fff7dc}
@@ -368,6 +371,26 @@ SCRIPT = r"""
     renderer.link = (href, title, text) => /^(#|https?:)/.test(href || '') ? `<a href="${esc(href)}">${text}</a>` : text;
     return marked.parse(safe, {renderer, gfm: true, breaks: false});
   }
+  const kilo = b => b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? Math.round(b / 1e3) + ' kB' : b + ' bytes';
+  function filesHtml(n) {
+    // figures inline, other files as downloads, held and recorded-only files by name (Kea3 0.5 artefacts)
+    const items = (n.artefacts || []).slice().sort((a, b) => (b.inline ? 1 : 0) - (a.inline ? 1 : 0)); if (!items.length) return '';
+    return '<div class="files"><h3>Files</h3>' + items.map(a => {
+      const cap = `<b>${esc(a.id)}</b> ${esc(a.name)}${a.version > 1 ? ' (version ' + a.version + ')' : ''}${a.description ? ': ' + esc(a.description) : ''}`;
+      if (a.status === 'held') return `<p class="file">${cap} <small>held for a person's check: ${esc(a.reason)}</small></p>`;
+      if (!a.stored) return `<p class="file">${cap} <small>${a.size ? kilo(a.size) + ', ' : ''}kept at ${esc(a.location)}</small></p>`;
+      const url = '/kea3/file/' + encodeURIComponent(a.id);
+      if (a.inline) return `<figure><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(a.name)}" loading="lazy"></a><figcaption>${cap}</figcaption></figure>`;
+      return `<p class="file"><a href="${url}">${cap}</a> <small>${kilo(a.size)}</small></p>`;
+    }).join('') + '</div>';
+  }
+  function dropFilesList(n) {
+    // the node's text lists its files for voice; on the page the Files block below replaces that list
+    if (!(n.artefacts || []).length) return;
+    const head = Array.from(article.querySelectorAll(':scope > p')).find(p => p.textContent.trim() === 'Files');
+    if (head && head.nextElementSibling && head.nextElementSibling.tagName === 'UL') head.nextElementSibling.remove();
+    if (head) head.remove();
+  }
   const mine = n => people(n).stances.find(s => s.person === CONF.me);
   const when = t => t ? String(t).slice(0, 10) : '';
   function open(id, options = {}) {
@@ -381,6 +404,8 @@ SCRIPT = r"""
     box('k3-where').innerHTML = `<b>${esc(n.id)}</b> · ${esc(n.kind)}${n.flags.length ? ' · <span style="color:#9b3d12">needs a look: ' + esc(n.flags.join('; ')) + '</span>' : ''}`;
     rateBar(n);
     article.innerHTML = renderMarkdown(n.text);
+    dropFilesList(n);
+    article.insertAdjacentHTML('beforeend', filesHtml(n));
     blocks = Array.from(article.querySelectorAll(':scope > h2, :scope > h3, :scope > p, :scope > blockquote, :scope > table, :scope > pre, :scope > ul > li, :scope > ol > li'));
     blocks.forEach((b, i) => { b.classList.add('blk'); b.dataset.b = i; b.tabIndex = -1; });
     if (fresh) { at = -1; scroller.scrollTop = 0; }

@@ -28,13 +28,22 @@ UPSTREAM_TOOLS = [
         "title": {"type": "string"}, "text": {"type": "string"}, "person": {"type": "string"}, "part": {"type": "integer"},
         "parts": {"type": "integer"}, "chat_id": {"type": "string"}, "via": {"type": "string"}},
         "required": ["title", "text", "person"]}},
+    {"name": "upload_link", "description": "An upload link.", "inputSchema": {"type": "object", "properties": {
+        "node": {"type": "string"}, "name": {"type": "string"}, "size": {"type": "integer"},
+        "sha256": {"type": "string"}}, "required": ["node", "name", "size", "sha256"]}},
     {"name": "query_promise", "description": "Rows.", "inputSchema": {"type": "object", "properties": {
         "promise_id": {"type": "string"}, "write_to_graph": {"type": "boolean"}}, "required": ["promise_id"]}},
 ]
 
 
+UPLOAD_TICKET = "t" * 32
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+FILES = {"/file/A1": (PNG, "image/png", "f.png"), "/file/A2": (b"<html><script>x</script>", "text/html", "x.html")}
+
+
 class FakeKea3(BaseHTTPRequestHandler):
     received: list = []
+    uploads: list = []
 
     def do_POST(self):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -47,7 +56,10 @@ class FakeKea3(BaseHTTPRequestHandler):
         else:
             params = message["params"]
             FakeKea3.received.append(params)
-            if params["name"] == "show" and params["arguments"].get("node_id") == "Z9":
+            if params["name"] == "upload_link":
+                result = {"content": [{"type": "text", "text": "curl -sS --fail -T 'f.png' "
+                                       f"'KEA3_UPLOAD_BASE/upload/{UPLOAD_TICKET}'"}], "isError": False}
+            elif params["name"] == "show" and params["arguments"].get("node_id") == "Z9":
                 result = {"content": [{"type": "text", "text": "Error executing tool show: no node Z9"}], "isError": True}
             else:
                 result = {"content": [{"type": "text", "text": "ok " + json.dumps(params["arguments"], sort_keys=True)}],
@@ -59,10 +71,29 @@ class FakeKea3(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_PUT(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        good = self.headers.get("Authorization") == f"Bearer {TOKEN}" and self.path == f"/upload/{UPLOAD_TICKET}"
+        FakeKea3.uploads.append(body)
+        answer = (b"attached: A1 f.png" if good and body == PNG else b"the file differs") if good else b"unknown"
+        self.send_response(200 if good and body == PNG else 400)
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
     def do_GET(self):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             self.send_response(401)
             self.end_headers()
+            return
+        if self.path in FILES:
+            data, media_type, name = FILES[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", media_type)
+            self.send_header("X-Kea3-Name", name)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
             return
         known = {"/graph.json": GRAPH, "/conversation/chat-1.json": CHAT}
         body = json.dumps(known.get(self.path, {"error": "no such conversation"})).encode()
@@ -337,3 +368,27 @@ def test_the_instructions_leave_when_to_save_to_kea3():
     """When the chat agent saves the conversation is Kea3's setting (conversations.save), so the hub does not fix it."""
     assert "as the working rules in kea3_brief say" in kea3link.INSTRUCTIONS
     assert "when a working conversation ends" not in kea3link.INSTRUCTIONS
+
+
+
+def test_a_file_goes_up_by_the_upload_link_and_is_shown_to_those_with_the_role(demo, monkeypatch, upstream):
+    """kea3_upload_link answers with the hub's own address; PUT there goes to Kea3 without a session; /kea3/file/A<n>
+    needs the role and serves figures inline, anything else as a download that cannot run (Kea 1.50)."""
+    the_hub, apex = kea3_web(demo, monkeypatch, upstream)
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark Fiers", projects=["demo"])
+    client = TestClient(hub.HubApp(the_hub), base_url="https://testserver")
+    answer = call(client, token, "kea3_upload_link", node="R1", name="f.png", size=len(PNG), sha256="a" * 64)
+    url = the_hub.settings()["url"].rstrip("/") + f"/kea3/upload/{UPLOAD_TICKET}"
+    assert url in answer[0] and not answer[1]
+    anonymous = TestClient(hub.HubApp(the_hub), base_url="https://testserver")
+    assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=PNG).text == "attached: A1 f.png"
+    assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=b"x").status_code == 400
+    assert anonymous.put("/kea3/upload/short", content=PNG).status_code == 404
+    assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=b"x" * 2_000_001).status_code == 413
+    assert anonymous.get("/kea3/file/A1", follow_redirects=False).status_code == 303
+    figure = apex.get("/kea3/file/A1")
+    assert figure.content == PNG and figure.headers["content-type"] == "image/png"
+    assert figure.headers["content-disposition"].startswith("inline") and "sandbox" in figure.headers["content-security-policy"]
+    other = apex.get("/kea3/file/A2")
+    assert other.headers["content-type"] == "application/octet-stream" and other.headers["content-disposition"].startswith("attachment")
+    assert apex.get("/kea3/file/A9").status_code == 404

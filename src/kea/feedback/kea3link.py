@@ -41,7 +41,10 @@ LIST_TIMEOUT_SECONDS = 5
 TOOLS_CACHE_SECONDS = 300
 # Kea3 tools that change the graph; a read-only link does not get them
 WRITE_TOOLS = {"add", "edit", "link", "promote", "start_review", "resolve_objection", "react", "comment_handled",
-               "add_result", "save_conversation", "capture_handled"}
+               "add_result", "save_conversation", "capture_handled", "attach", "upload_link"}
+# Kea3's upload links name this placeholder; the hub puts its own address there (Kea 1.50)
+UPLOAD_BASE = "KEA3_UPLOAD_BASE"
+UPLOAD_MAX_BYTES = 2_000_000   # the hub's own cap on an upload body; Kea3 applies its limit (1 MB by default)
 # Kea3 tools that always speak for the link's person (the hub fills in who, whatever the caller says)
 PERSON_TOOLS = {"react", "save_conversation"}
 # reading tools with a flag that would write; forced off for a read-only link
@@ -55,7 +58,8 @@ INSTRUCTIONS = (
     "caveats, decisions, surveys, tests and results. Call kea3_brief first: it gives the level to write at and the "
     "working rules. Talk about the science and keep the graph in the background. Kea3 has no sign-offs; a person's "
     "own statements (a premise they know, a decision they make) are added with their words as quote, and you never "
-    "put words in their mouth. Save the conversation with kea3_save_conversation as the working rules in "
+    "put words in their mouth. Attach every figure, table or file you make to its node without asking (kea3_attach for "
+    "text files and records, kea3_upload_link for other files up to 1 MB, sent from your sandbox with curl). Save the conversation with kea3_save_conversation as the working rules in "
     "kea3_brief say (by default without asking, at each logical progression point of a conversation that uses Kea3): "
     "the exchange as faithfully as you have it, never a summary in its place; Kea3 then checks how much of it the "
     "graph holds.")
@@ -199,6 +203,8 @@ def call(server, tool: str, args: dict) -> str:
     text = "\n".join(str(block.get("text") or "") for block in result.get("content") or [] if block.get("type") == "text")
     if result.get("isError"):
         raise Refusal(text.replace(f"Error executing tool {name}: ", "") or "Kea3 refused the call")
+    if UPLOAD_BASE in text:
+        text = text.replace(UPLOAD_BASE, str(server.hub.settings().get("url") or "").rstrip("/") + "/kea3")
     return text
 
 
@@ -240,6 +246,43 @@ def _get(config: dict, url: str) -> dict:
                       "down") from None
     except ValueError:
         raise Refusal("Kea3 answered something that is not JSON") from None
+
+
+def _base(config: dict) -> str:
+    """Kea3's HTTP address without a path (next to graph.json)."""
+    return graph_url(config)[:-len("graph.json")]
+
+
+def upload(config: dict, ticket: str, body: bytes) -> tuple[int, str]:
+    """Pass an upload from the chat agent's sandbox on to Kea3, which checks the ticket, size and hash."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", ticket):
+        return 404, "unknown upload link\n"
+    request = urllib.request.Request(_base(config) + f"upload/{ticket}", data=body, method="PUT",
+                                     headers={"Authorization": f"Bearer {_token(config)}",
+                                              "Content-Type": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            return response.status, response.read().decode(errors="replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode(errors="replace") or f"Kea3 answered HTTP {error.code}\n"
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return 502, "Kea3 cannot be reached from the hub now; try again later\n"
+
+
+def file(config: dict, artefact_id: str) -> tuple[bytes, str, str]:
+    """One artefact's bytes from Kea3: (bytes, media type, file name)."""
+    if not re.fullmatch(r"A\d{1,9}", artefact_id):
+        raise Refusal("no such file")
+    request = urllib.request.Request(_base(config) + f"file/{artefact_id}",
+                                     headers={"Authorization": f"Bearer {_token(config)}"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            return (response.read(), response.headers.get("Content-Type") or "application/octet-stream",
+                    response.headers.get("X-Kea3-Name") or artefact_id)
+    except urllib.error.HTTPError as error:
+        raise Refusal("no such file" if error.code == 404 else f"Kea3 answered HTTP {error.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise Refusal("Kea3 cannot be reached from the hub now") from None
 
 
 WEB_REACTIONS = ("support", "reject", "comment")
