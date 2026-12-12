@@ -355,6 +355,17 @@ def test_the_graph_page_works_from_the_keyboard_and_has_help(demo, monkeypatch, 
     help_page = apex.get("/kea3/help")
     assert help_page.status_code == 200 and "Rating a node" in help_page.text and "<kbd>r</kbd>" in help_page.text
     assert "<h2>Notes</h2>" in help_page.text and "<h2>Conversations</h2>" in help_page.text
+    assert "A <b>probe</b> is a careful but exploratory analysis" in help_page.text      # Kea 1.51: probe and test
+    assert "Tests, probes and surveys" in help_page.text
+
+
+def test_probes_and_tests_have_a_lane_and_a_colour():
+    from kea.feedback import kea3web
+
+    lanes = {kind: number for number, (_, kinds) in enumerate(kea3web.LANES) for kind in kinds}
+    assert lanes["probe"] == lanes["test"] == lanes["survey"] and lanes["question"] < lanes["hypothesis"] < lanes["test"]
+    assert kea3web.COLOURS["probe"] != kea3web.COLOURS["test"]
+    assert "probes (exploratory analyses), tests (formal, planned ones)" in kea3link.INSTRUCTIONS
 
 
 def test_the_graph_page_says_when_kea3_cannot_be_reached(demo, monkeypatch, upstream):

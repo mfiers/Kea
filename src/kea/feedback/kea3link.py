@@ -55,7 +55,7 @@ STATUS_TOOL = {"name": PREFIX + "status", "description": "Kea3 (the lab's resear
 
 INSTRUCTIONS = (
     " Kea3 (kea3_* tools, where this link offers them) is the lab's research graph: questions, hypotheses, premises, "
-    "caveats, decisions, surveys, tests and results. Call kea3_brief first: it gives the level to write at and the "
+    "caveats, decisions, surveys, probes (exploratory analyses), tests (formal, planned ones) and results. Call kea3_brief first: it gives the level to write at and the "
     "working rules. Talk about the science and keep the graph in the background. Kea3 has no sign-offs; a person's "
     "own statements (a premise they know, a decision they make) are added with their words as quote, and you never "
     "put words in their mouth. Attach every figure, table or file you make to its node without asking (kea3_attach for "

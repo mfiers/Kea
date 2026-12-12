@@ -4,7 +4,8 @@ Kea3 is worked on by talking (voice and chat, the kea3_* tools); these pages are
 hub fetches the whole graph live from Kea3 (``kea3link.graph``).
 
 - The graph (Kea 1.47; full screen 1.49) fills the window, laid out in fixed lanes from left to right: what the work
-  stands on (data, premises, decisions, terms), questions, hypotheses, tests and surveys, results, and the caveats
+  stands on (data, premises, decisions, terms), questions, hypotheses, tests, probes and surveys (Kea 1.51: Kea3 0.6
+  calls the exploratory kind probe and the formal one test), results, and the caveats
   and objections that qualify them. Within a lane, nodes are ordered next to the nodes they link to, so the picture
   is the same at every visit.
 - Clicking a node (or Enter) opens it in the reading view (1.49): Kea3's text for it (Markdown, rendered here) in
@@ -165,10 +166,12 @@ padding:26px 18px 48px}
 
 # lane (left to right) and colour per kind; entities (datasets, genes, cell types ...) share lane 0
 LANES = [("Data and what is taken as given", ["entity", "premise", "decision", "term"]),
-         ("Questions", ["question"]), ("Hypotheses", ["hypothesis"]), ("Tests and surveys", ["test", "survey"]),
+         ("Questions", ["question"]), ("Hypotheses", ["hypothesis"]),
+         ("Tests, probes and surveys", ["test", "probe", "survey"]),
          ("Results", ["result"]), ("Caveats and objections", ["caveat", "objection"])]
 COLOURS = {"question": "#1f5fa8", "hypothesis": "#6a4c93", "premise": "#2e7d4f", "decision": "#5f6b73",
-           "term": "#8a7f3d", "entity": "#8c8577", "survey": "#2b8a8b", "test": "#3f7cac", "result": "#1d2330",
+           "term": "#8a7f3d", "entity": "#8c8577", "survey": "#2b8a8b", "probe": "#4a9b6e", "test": "#3f7cac",
+           "result": "#1d2330",
            "caveat": "#b5651d", "objection": "#b3261e"}
 EDGE_COLOURS = {"supports": "#2e7d4f", "refutes": "#b3261e", "disputes": "#b3261e", "tests": "#6a4c93",
                 "addresses": "#1f5fa8", "answers": "#1f5fa8", "qualifies": "#b5651d", "rival_of": "#6a4c93"}
@@ -836,15 +839,20 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "<div class='k3'><div class='doc'><h1 class='page'>Kea3: help</h1>"
         "<h2>What Kea3 is</h2>"
         "<p>Kea3 keeps a research project as a graph: the questions we ask, the hypotheses that could answer them, the "
-        "premises and decisions they rest on, the surveys and tests that were run, their results, and the caveats and "
-        "objections that qualify them. You build it by talking about the science, by voice or in a chat; Claude writes "
+        "premises and decisions they rest on, the surveys, probes and tests that were run, their results, and the "
+        "caveats and objections that qualify them. A <b>probe</b> is a careful but exploratory analysis, not fixed in "
+        "advance; a <b>test</b> is formal and planned: its prediction, method, data, replicate unit, threshold and "
+        "error rate are fixed before it runs, so its result can count as a priori. A probe whose plan is complete can "
+        "be promoted to a test; it then gets a test number (E4 becomes T19). You build it by talking about the science, by voice or in a chat; Claude writes "
         "the nodes in the background, at the level set for this hub. Nothing waits for a sign-off. Instead, a "
-        "stronger model reviews every new question and hypothesis and raises objections, and every node that much of "
+        "stronger model reviews every new question, hypothesis and test and raises objections (a probe gets a light "
+        "review that does not hold it back), a node is reviewed again once its objections are handled and it "
+        "changed, and every node that much of "
         "the work rests on and that nobody has rated yet is listed under <i>Needs a look</i>.</p>"
         "<h2>The graph</h2>"
         f"<p>The graph fills the window, laid out in lanes from left to right:</p><ul>{lanes}</ul>"
         "<p>An arrow points from a node to what it rests on or bears on (a result <i>answers</i> a survey and "
-        "<i>supports</i> a hypothesis; a test <i>tests</i> a hypothesis; a caveat <i>qualifies</i> a result). Within a "
+        "<i>supports</i> a hypothesis; a probe or test <i>tests</i> a hypothesis; a caveat <i>qualifies</i> a result). Within a "
         "lane, nodes sit next to what they link to, so the picture is the same at every visit.</p>"
         "<ul><li>A <b>double red rim</b> means the node needs a look: it rests on something refuted or rejected, has "
         "open objections, changed since its review, or is hard to read for this hub's readers. <i>Needs a look</i> "
@@ -856,7 +864,7 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "<h2>Reading a node</h2>"
         "<p>Click a node (or select it with the arrow keys and press Enter) to read it: Kea3's text in large type, with "
         "the notes people left in the margin on the right, each beside the passage it is about (on a phone, under it). "
-        "The text says what the node says, where it stands, what a test still needs before its result can count as "
+        "The text says what the node says, where it stands, what a probe or test still needs before its result can count as "
         "fixed in advance, the numbers recorded, its connections (click an id to go there), and the review's "
         "objections. <kbd>Esc</kbd> or the browser's back button returns to the graph.</p>"
         "<h2>Notes</h2>"
