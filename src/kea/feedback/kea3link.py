@@ -55,9 +55,10 @@ INSTRUCTIONS = (
     "caveats, decisions, surveys, tests and results. Call kea3_brief first: it gives the level to write at and the "
     "working rules. Talk about the science and keep the graph in the background. Kea3 has no sign-offs; a person's "
     "own statements (a premise they know, a decision they make) are added with their words as quote, and you never "
-    "put words in their mouth. When the person asks, and when a working conversation ends, save it with "
-    "kea3_save_conversation: the whole exchange as faithfully as you have it, never a summary in its place (a long one "
-    "in parts); Kea3 then checks how much of it the graph holds.")
+    "put words in their mouth. Save the conversation with kea3_save_conversation as the working rules in "
+    "kea3_brief say (by default without asking, at each logical progression point of a conversation that uses Kea3): "
+    "the exchange as faithfully as you have it, never a summary in its place; Kea3 then checks how much of it the "
+    "graph holds.")
 
 _cache: dict = {"tools": None, "time": 0.0, "error": ""}
 _lock = threading.Lock()

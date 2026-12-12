@@ -331,3 +331,9 @@ def test_the_graph_page_says_when_kea3_cannot_be_reached(demo, monkeypatch, upst
     page = apex.get("/kea3")
     assert page.status_code == 503 and "cannot be reached" in page.text
     assert kea3link.graph_url({"url": "http://10.42.0.3:8733/mcp"}) == "http://10.42.0.3:8733/graph.json"
+
+
+def test_the_instructions_leave_when_to_save_to_kea3():
+    """When the chat agent saves the conversation is Kea3's setting (conversations.save), so the hub does not fix it."""
+    assert "as the working rules in kea3_brief say" in kea3link.INSTRUCTIONS
+    assert "when a working conversation ends" not in kea3link.INSTRUCTIONS
