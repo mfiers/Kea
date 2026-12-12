@@ -265,7 +265,8 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     assert ">Trajectories 3</h1>" in text and "1 nodes and 1 links" in text
     assert "</script><b>" not in text.split("id='kea3-data'>", 1)[1].split("</script>", 1)[0]   # data cannot end the script
     assert "<td class='why'>open objections: X1</td>" in text and "/kea3/cytoscape.min.js" in text
-    assert "Needs a look · 1" in text and "Conversations · 1" in text and "id='k3-read' hidden" in text
+    assert "Needs a look · </span><span class='short'>⚑ </span>1" in text and "Conversations · 1" in text
+    assert "id='k3-read' hidden" in text
     assert apex.get("/kea3/cytoscape.min.js").headers["content-type"].startswith("text/javascript")
     apex.cookies.clear()
     assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/auth/login"
@@ -357,6 +358,48 @@ def test_the_graph_page_works_from_the_keyboard_and_has_help(demo, monkeypatch, 
     assert "<h2>Notes</h2>" in help_page.text and "<h2>Conversations</h2>" in help_page.text
     assert "A <b>probe</b> is a careful but exploratory analysis" in help_page.text      # Kea 1.51: probe and test
     assert "Tests, probes and surveys" in help_page.text
+
+
+def test_the_page_opens_on_the_story_with_what_most_rests_on_first(demo, monkeypatch, upstream):
+    """Kea 1.52: the story (a list: most relied on, questions and hypotheses with their tests, probes and results) is
+    the first view, the graph a tab away (v); a line over it counts the kinds and the results' labels; it reads the
+    reliance and plan fields Kea3 0.6.1 adds, and still works without them."""
+    _, apex = kea3_web(demo, monkeypatch, upstream)
+    page = apex.get("/kea3").text
+    for fragment in ("id='k3-tree' role='tree'", "data-view='story' aria-selected='true'", "data-view='graph'",
+                     "id='k3-stage' hidden", "<p class='lede'>1 question.</p>", "function storyKey(ev)", "case 'x':",
+                     "case 'v':", "case 'u':", "n.relied_on_by || 0", "n.criteria", "without it, ",
+                     "Most relied on", "role=\"treeitem\"", "aria-expanded"):
+        assert fragment in page, fragment
+    help_page = apex.get("/kea3/help").text
+    assert "<h2>The story</h2>" in help_page and "<b>Most relied on</b>" in help_page and "<kbd>u</kbd>" in help_page
+
+
+def test_the_story_line_counts_kinds_and_labels():
+    from kea.feedback import kea3web
+
+    nodes = [{"kind": "hypothesis"}, {"kind": "hypothesis"}, {"kind": "probe"}, {"kind": "test"},
+             {"kind": "result", "label": "exploratory"}, {"kind": "result", "label": "a priori"},
+             {"kind": "result", "label": ""}, {"kind": "objection", "open": True}, {"kind": "objection", "open": False},
+             {"kind": "dataset", "entity": True}]
+    assert kea3web._story_counts(nodes) == ("2 hypotheses · 1 test · 1 probe · 3 results (1 a priori, 2 exploratory) · "
+                                            "1 open objection.")
+    assert kea3web._story_counts([]) == ""
+
+
+def test_the_page_script_parses():
+    """The page's script is one long string in Python; a syntax error there would only show in a browser."""
+    import shutil
+    import subprocess
+
+    from kea.feedback import kea3web
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    for script in (kea3web.SCRIPT, kea3web.CHAT_SCRIPT):
+        result = subprocess.run([node, "--check", "-"], input=script, capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stderr
 
 
 def test_probes_and_tests_have_a_lane_and_a_colour():

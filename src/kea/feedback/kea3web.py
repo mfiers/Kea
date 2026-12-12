@@ -3,6 +3,14 @@
 Kea3 is worked on by talking (voice and chat, the kea3_* tools); these pages are for inspecting what came of it. The
 hub fetches the whole graph live from Kea3 (``kea3link.graph``).
 
+- The story (Kea 1.52) is the first view, and the one for phones: the work as a list, read from top to bottom. *Most
+  relied on* first (Kea3's ``relied_on_by``: what a change to the node would reach), to grade first; then questions
+  and hypotheses, each with its standing and one line on what tests it; opened, a hypothesis shows its tests, probes
+  and surveys, each of those its results with their label (a priori, post hoc, exploratory), caveats under what they
+  qualify. A test shows how much of its plan is fixed and how a run now would count (Kea3's ``criteria``); a result
+  that alone decides a hypothesis's standing says so. Keys: arrows (or j k) move and open, Enter reads, 1-5 grade, v
+  switches to the graph.
+
 - The graph (Kea 1.47; full screen 1.49) fills the window, laid out in fixed lanes from left to right: what the work
   stands on (data, premises, decisions, terms), questions, hypotheses, tests, probes and surveys (Kea 1.51: Kea3 0.6
   calls the exploratory kind probe and the formal one test), results, and the caveats
@@ -41,7 +49,60 @@ outline:3px solid #f0b429;outline-offset:2px}
 .k3 [hidden]{display:none !important}
 .k3 .empty{color:var(--muted)}
 /* the graph, full screen */
-.k3 .stage{position:fixed;left:0;right:0;top:var(--k3-top,46px);bottom:30px;background:#fff}
+.k3 .k3bar{position:fixed;left:0;right:0;top:var(--k3-hub,46px);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;
+padding:8px 16px;background:#fff;border-bottom:1px solid var(--line);z-index:7;font-size:13.5px}
+.k3 .k3bar h1{font-size:17px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30ch}
+.k3 .k3bar input[type=search]{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;min-width:240px;background:#fff}
+.k3 .k3bar .spacer{flex:1}
+.k3 .k3bar a.button{display:inline-block;font-size:13.5px;padding:5px 11px;border:1px solid var(--line);border-radius:6px;
+background:#fff;color:var(--fg);text-decoration:none}
+.k3 .k3bar .short{display:none}
+.k3 .tabs{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;align-items:stretch}
+.k3 .tabs button{border:0;border-radius:0;padding:5px 13px}
+.k3 .tabs button+button{border-left:1px solid var(--line)}
+.k3 .tabs button[aria-selected=true]{background:#1d2330;color:#fff}
+.k3 .stage{position:fixed;left:0;right:0;top:var(--k3-top,90px);bottom:30px;background:#fff}
+/* the story: the work as a list */
+.k3 .storyview{position:fixed;left:0;right:0;top:var(--k3-top,90px);bottom:30px;overflow:auto;background:var(--bg)}
+.k3 .tree{max-width:1080px;margin:0 auto;padding:6px 16px 70px}
+.k3 .lede{color:var(--muted);font-size:13.5px;margin:10px 0 2px;line-height:1.5}
+.k3 .srow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:1px 12px;align-items:start;
+padding:7px 12px 7px calc(8px + var(--d,0) * 24px);border-bottom:1px solid var(--line);background:#fff;cursor:pointer;
+font-size:14.5px;line-height:1.4;scroll-margin:60px}
+.k3 .srow:hover{background:#f6f8fc}
+.k3 .srow.at{background:#eaf1fb;box-shadow:inset 3px 0 0 #1f5fa8}
+.k3 .srow:focus{outline:none}.k3 .srow:focus-visible{outline:3px solid #f0b429;outline-offset:-3px}
+.k3 .srow.sec{background:transparent;border-bottom:1px solid #cfd5df;padding-top:20px;font-size:12.5px;text-transform:uppercase;
+letter-spacing:.05em;color:#4a5160;font-weight:700}
+.k3 .srow.sec .count{color:var(--muted);font-weight:600;margin-left:4px}
+.k3 .srow.sec .secnote{grid-column:2/4;text-transform:none;letter-spacing:0;font-weight:400;font-size:13px;color:var(--muted)}
+.k3 .srow.sec.at{background:#eaf1fb}
+.k3 .srow.more{color:#1f5fa8;font-size:13.5px}
+.k3 .tw{display:inline-block;width:20px;text-align:center;color:#7a8291;font-size:11px;line-height:20px;transition:transform .12s}
+.k3 .srow[aria-expanded=true]>.tw{transform:rotate(90deg)}
+.k3 .sline{display:flex;gap:8px;align-items:baseline;min-width:0}
+.k3 .sid{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.k3 .stitle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.k3 .smeta{grid-column:2;color:#5c6370;font-size:12.5px;display:flex;flex-wrap:wrap;gap:1px 12px}
+.k3 .smeta:empty{display:none}
+.k3 .sside{grid-row:1;grid-column:3;display:flex;gap:12px;align-items:baseline;font-size:12.5px;white-space:nowrap;color:#5c6370}
+.k3 .warn{color:#b3261e}.k3 .ref{font-weight:600;color:#1d2330}
+.k3 .rely{font-variant-numeric:tabular-nums}.k3 .rely b{color:#1d2330}
+.k3 .g-none{color:#9b5d12}.k3 .g-on{color:#1f5fa8;font-weight:600}.k3 .g-rej{color:#b3261e;font-weight:600}.k3 .g-me{color:#1d2330}
+.k3 .chip{display:inline-block;font-size:11.5px;line-height:1.15;padding:2px 6px;border-radius:4px;border:1px solid #d5d9e0;
+white-space:nowrap;font-weight:600;color:#5c6370;background:#fff}
+.k3 .c-test{background:#3f7cac;border-color:#3f7cac;color:#fff}
+.k3 .c-probe{color:#2f7a52;border:1px dashed #4a9b6e}
+.k3 .c-survey{color:#23706f;border:1px dotted #2b8a8b}
+.k3 .c-apriori{background:#1d2330;border-color:#1d2330;color:#fff}
+.k3 .c-posthoc{background:#fff3e0;border-color:#e0a050;color:#8a4f0c}
+.k3 .c-exploratory{color:#5c6370;border-color:#c3c9d4}
+.k3 .c-supported{background:#e6f4ea;border-color:#9fd0ae;color:#1e6b3a}
+.k3 .c-refuted{background:#fde8e8;border-color:#f0b4b4;color:#9b1c1c}
+.k3 .c-contested{background:#f3e8fd;border-color:#cfb0ec;color:#6a2c91}
+.k3 .readbar .trail{display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.k3 .readbar .trail button{padding:2px 7px;font-size:12.5px}
+.k3 .readbar .trail .here{font-weight:700;color:#1d2330}
 .k3 #graph{position:absolute;inset:0}
 .k3 .tools{position:absolute;left:12px;top:10px;right:12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;
 pointer-events:none;font-size:13.5px;z-index:5}
@@ -57,7 +118,8 @@ background:#fff;color:var(--fg);text-decoration:none}
 color:var(--muted);background:rgba(255,255,255,.92);padding:5px 9px;border-radius:6px;max-width:calc(100% - 24px);z-index:5}
 .k3 .legend span{display:inline-flex;align-items:center;gap:5px}
 .k3 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px}
-.k3 .attn{position:absolute;right:12px;top:52px;width:min(440px,calc(100% - 24px));max-height:calc(100% - 110px);
+.k3 .attn{position:fixed;right:12px;top:calc(var(--k3-top,90px) + 8px);width:min(440px,calc(100% - 24px));
+max-height:calc(100% - var(--k3-top,90px) - 60px);
 overflow:auto;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(20,24,33,.14);
 z-index:6;padding:8px 10px}
 .k3 .attn h2{font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:2px 0 6px}
@@ -66,7 +128,7 @@ z-index:6;padding:8px 10px}
 .k3 tr.row{cursor:pointer}.k3 tr.row:hover td,.k3 tr.row.at td{background:#f3f6fb}
 .k3 td.why{color:#9b3d12;font-size:12.5px}
 /* the reading view */
-.k3 .read{position:fixed;left:0;right:0;top:var(--k3-top,46px);bottom:30px;background:var(--bg);z-index:10;display:flex;
+.k3 .read{position:fixed;left:0;right:0;top:var(--k3-hub,46px);bottom:30px;background:var(--bg);z-index:10;display:flex;
 flex-direction:column}
 .k3 .readbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 18px;background:#fff;
 border-bottom:1px solid var(--line);font-size:13.5px}
@@ -152,14 +214,34 @@ padding:26px 18px 48px}
 .k3 .chat .point{background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 10px;margin:0 0 7px}
 .k3 .chat .point .meta{color:var(--muted);font-size:12.5px}
 @media (max-width:900px){
+.k3 .storyview,.k3 .stage,.k3 .read{bottom:0}
+.k3 .status{display:none}
+.k3 .k3bar{padding:6px 10px;gap:6px 8px}
+.k3 .k3bar h1{font-size:15px;max-width:40vw}
+.k3 .k3bar input[type=search]{order:9;flex:1 1 100%;min-width:0;width:auto;font-size:16px}
+.k3 .k3bar a.wide,.k3 kbd.hint,.k3 .k3bar .long,.k3 .secnote .long{display:none}
+.k3 .k3bar .short{display:inline}
+.k3 .k3bar button,.k3 .k3bar a.button{padding:6px 10px}
+.k3 .tree{padding:4px 0 60px}
+.k3 .lede{padding:0 12px}
+.k3 .srow{grid-template-columns:32px minmax(0,1fr);padding:10px 12px 10px calc(4px + var(--d,0) * 14px);min-height:46px;
+font-size:15px}
+.k3 .srow.sec{padding-top:18px}
+.k3 .stitle{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.k3 .sline{flex-wrap:wrap;row-gap:2px}
+.k3 .sside{grid-row:auto;grid-column:2;flex-wrap:wrap;gap:2px 12px}
+.k3 .tw{width:40px;height:40px;line-height:40px;margin:-9px 0 -9px -8px;font-size:14px}
+.k3 .readbar{padding:6px 10px;gap:6px 8px}
+.k3 .readbar .where{flex:1 1 auto}
+.k3 .levels .q,.k3 .levels .long{display:none}
+.k3 .levels button{padding:7px 11px;min-width:42px;min-height:44px}
+.k3 .tools{top:6px;left:8px;right:8px;gap:6px}
 .k3 .page,.k3 .chat{grid-template-columns:minmax(0,1fr)}
 .k3 .notes{display:none}
 .k3 .card{position:static;margin:8px 0 12px;font-size:14px}
 .k3 .md{padding:6px 16px 16px;font-size:16px}.k3 .md h2{font-size:20px}
 .k3 .scroll{padding:12px 8px 80px}
 .k3 .addnote{display:none}
-.k3 .status .keys{display:none}
-.k3 .tools input[type=search]{min-width:0;width:150px}
 .k3 .legend{display:none}
 .k3 .chat .points{position:static;max-height:none}}
 """
@@ -181,21 +263,27 @@ VERDICT_WORDS = {"missing": "Missing from the graph", "distorted": "Said differe
 
 # the keys, shown in the keys overlay, on /kea3/help and (some) in the status bar
 KEYS = [
+    ("In the story (the list)", [("↓ ↑ or j k", "the next or previous line"),
+                                 ("→ ←", "open a line to see its tests, probes and results / close it, or go up a level"),
+                                 ("Enter or Space", "read the node (a click does the same)"),
+                                 ("x", "open or close every line"),
+                                 ("v", "switch between the story and the graph")]),
     ("In the graph", [("← → or A D", "along the links: left to what the node rests on, right to what builds on it"),
                       ("↑ ↓ or W S", "the node above or below in the same lane"),
                       ("n / p", "the next or previous node that needs a look"),
                       ("Enter or Space", "read the selected node (a click on a node does the same)"),
                       ("/", "find by id, word or tag; Enter goes to the first match"),
-                      ("l", "show or hide the list of what needs a look"),
                       ("f", "fit the whole graph; z zooms to the node and its links"),
-                      ("o / e", "show or hide objections as nodes / data, genes and other entities")]),
+                      ("o / e", "show or hide objections as nodes / data, genes and other entities"),
+                      ("v", "back to the story")]),
     ("Reading a node", [("j k or ↓ ↑", "the next or previous passage"),
                         ("c", "a note on the passage (or on the words you selected); on the title: on the whole node"),
+                        ("u", "up the trail: from a result to its probe or test, from there to the hypothesis"),
                         ("← → n p", "to a linked node, or the next that needs a look, as in the graph"),
                         ("Esc", "back to the graph (or close the note you are writing)")]),
-    ("Rating (graph or reading)", [("1 … 5", "support it: 1 maybe, 2 somewhat sure, 3 fairly sure, 4 quite sure, 5 certain"),
+    ("Grading (anywhere)", [("1 … 5", "support it: 1 maybe, 2 somewhat sure, 3 fairly sure, 4 quite sure, 5 certain"),
                                    ("r", "reject it: say why (Ctrl+Enter sends)")]),
-    ("Elsewhere", [("?", "these keys; Esc closes"), ("g h", "the hub's front page"), ("g k", "the help page"),
+    ("Elsewhere", [("?", "these keys; Esc closes"), ("l", "the list of what needs a look"), ("g h", "the hub's front page"), ("g k", "the help page"),
                    ("g c", "the saved conversations")]),
 ]
 
@@ -248,29 +336,43 @@ SCRIPT = r"""
   const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
   const box = id => document.getElementById(id);
-  const top = document.querySelector('.topbar');
-  const setTop = () => document.documentElement.style.setProperty('--k3-top', (top ? top.offsetHeight : 46) + 'px');
+  const top = document.querySelector('.topbar'), ownBar = document.querySelector('.k3bar');
+  const setTop = () => { const hub = top ? top.offsetHeight : 46;
+    document.documentElement.style.setProperty('--k3-hub', hub + 'px');
+    document.documentElement.style.setProperty('--k3-top', hub + (ownBar ? ownBar.offsetHeight : 44) + 'px'); };
   setTop(); window.addEventListener('resize', setTop);
   const objections = {};
   DATA.edges.forEach(e => { const from = byId[e.source]; if (from && from.kind === 'objection' && from.open) objections[e.target] = (objections[e.target] || 0) + 1; });
   const people = n => n.people || {supporters: 0, rejects: 0, stances: []};
   const notesOf = n => n.comments || (n.comments = []);
+  /* flags that mean the node may be wrong (not: open objections, which have their own count, or wording) */
+  const SERIOUS = /^(rests on |rejected by |results both support|changed since its last review)/;
+  const seriousFlags = n => (n.flags || []).filter(f => SERIOUS.test(f));
+  const objectionsOf = n => { for (const f of n.flags || []) { const m = /^(\d+) open objection\(s\)(?:, (\d+) major)?/.exec(f);
+    if (m) return {open: Number(m[1]), major: Number(m[2] || 0)}; } return {open: objections[n.id] || 0, major: 0}; };
+  const LABEL_MARK = {'a priori': ' · a priori', 'post hoc': ' · post hoc'};
   const label = n => {
     const p = people(n), notes = notesOf(n).filter(c => !c.handled).length;
-    return (p.rejects ? '⊘ ' : '') + (STAND[n.standing] || '') + n.id + '  ' + cut(n.title, 64)
+    return (p.rejects ? '⊘ ' : '') + (STAND[n.standing] || '') + n.id + (n.kind === 'result' ? LABEL_MARK[n.label] || '' : '') + '  ' + cut(n.title, 64)
       + (objections[n.id] ? '  ⚑' + objections[n.id] : '') + (p.supporters ? '  ◆' + p.mean_level : '') + (notes ? '  ✎' + notes : '');
   };
 
   /* ================================================================ the graph */
   const cy = cytoscape({container: box('graph'), wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 2.5,
     elements: [...DATA.nodes.map(n => ({data: {id: n.id, kind: kindOf(n), c: COLOURS[kindOf(n)] || '#8a94a6', label: label(n),
-                 flagged: n.flags.length ? 1 : 0, rejected: people(n).rejects ? 1 : 0, open: n.open ? 1 : 0}})),
+                 flagged: seriousFlags(n).length ? 1 : 0, rejected: people(n).rejects ? 1 : 0, open: n.open ? 1 : 0,
+                 lab: n.kind === 'result' ? n.label || '' : ''}})),
                ...DATA.edges.map((e, i) => ({data: {id: 'e' + i, source: e.source, target: e.target, pred: e.pred,
                  c: EDGES[e.pred] || '#a9b0bc', dashed: ['rival_of', 'derived_from', 'about'].includes(e.pred) ? 1 : 0}}))],
     style: [
       {selector: 'node', style: {shape: 'round-rectangle', width: 200, height: 50, 'background-color': '#fff',
         'border-width': 2, 'border-color': 'data(c)', label: 'data(label)', 'font-size': 11, color: '#1d2330',
         'text-wrap': 'wrap', 'text-max-width': 186, 'text-valign': 'center', 'text-halign': 'center'}},
+      {selector: 'node[kind = "test"]', style: {'border-width': 3.5}},
+      {selector: 'node[kind = "probe"]', style: {'border-style': 'dashed'}},
+      {selector: 'node[kind = "survey"]', style: {'border-style': 'dotted', 'border-width': 2.5}},
+      {selector: 'node[lab = "a priori"]', style: {'border-width': 4, 'background-color': '#eef2f8'}},
+      {selector: 'node[lab = "post hoc"]', style: {'border-width': 3, 'border-color': '#d08a2e'}},
       {selector: 'node[flagged = 1]', style: {'border-width': 4, 'border-color': '#d1495b', 'border-style': 'double'}},
       {selector: 'node[rejected = 1]', style: {'background-color': '#f6e3e1'}},
       {selector: 'node[kind = "objection"][open = 1]', style: {'background-color': '#fdecea'}},
@@ -300,13 +402,19 @@ SCRIPT = r"""
     const tallest = Math.max(1, ...lanes.map(lane => lane.length));
     lanes.forEach((lane, x) => { const offset = (tallest - lane.length) * 33;
       lane.forEach((n, i) => n.position({x: x * 240, y: offset + i * 66})); });
-    fit();
+    readable();
   }
   const fit = () => cy.fit(cy.nodes(':visible'), 60);
+  function readable() {                              // the whole graph when its labels can be read, else a readable part
+    fit(); if (cy.zoom() >= 0.55) return;
+    const at = (selected && cy.$id(selected).length) ? cy.$id(selected) : cy.$id(firstNode() || '');
+    cy.zoom(0.75); if (at.length) cy.center(at);
+  }
   function visibility() {
     const hideX = !box('k3-objections').checked, hideE = !box('k3-entities').checked;
     cy.nodes().forEach(n => n.toggleClass('hidden', (hideX && n.data('kind') === 'objection') || (hideE && n.data('kind') === 'entity')));
     layout();
+    if (view !== 'graph') graphSized = false;
     if (selected && cy.$id(selected).hasClass('hidden')) clear();
   }
   ['k3-objections', 'k3-entities'].forEach(id => box(id).onchange = visibility);
@@ -404,7 +512,10 @@ SCRIPT = r"""
     reader.hidden = false;
     if (options.push && !pushed) { history.pushState({kea3: 'read'}, '', '#' + encodeURIComponent(id)); pushed = true; }
     else if (location.hash.slice(1) !== encodeURIComponent(id)) history.replaceState(history.state, '', '#' + encodeURIComponent(id));
-    box('k3-where').innerHTML = `<b>${esc(n.id)}</b> · ${esc(n.kind)}${n.flags.length ? ' · <span style="color:#9b3d12">needs a look: ' + esc(n.flags.join('; ')) + '</span>' : ''}`;
+    if (!readKey || readKey.split(/[:/]/).pop() !== id) readKey = keyFor(id) || null;
+    if (view === 'story' && !(rows.find(row => row.key === cursor) || {}).key?.startsWith('most:')) reveal(id, {quiet: true});
+    box('k3-where').innerHTML = trailHtml(id);
+    box('k3-where').querySelectorAll('button[data-go]').forEach(b => b.onclick = () => up(b.dataset.go));
     rateBar(n);
     article.innerHTML = renderMarkdown(n.text);
     dropFilesList(n);
@@ -420,15 +531,15 @@ SCRIPT = r"""
     if (reader.hidden) return;
     reader.hidden = true; reading = null; composing = null; hideSelectionButton();
     if (pushed) { pushed = false; history.back(); } else history.replaceState(null, '', location.pathname);
-    status(); box('graph').focus();
+    status(); backToView();
   }
   function rateBar(n) {
     const stance = mine(n), p = people(n);
-    const levels = [1, 2, 3, 4, 5].map(level => `<button type="button" data-level="${level}" class="${stance && stance.kind === 'support' && stance.level === level ? 'on' : ''}" title="${esc(LEVELS[level])} (key ${level})">${level}${level === 1 ? ' maybe' : level === 5 ? ' certain' : ''}</button>`).join('');
+    const levels = [1, 2, 3, 4, 5].map(level => `<button type="button" data-level="${level}" class="${stance && stance.kind === 'support' && stance.level === level ? 'on' : ''}" title="${esc(LEVELS[level])} (key ${level})" aria-label="${level}: ${esc(LEVELS[level])}">${level}${level === 1 ? '<span class="long"> maybe</span>' : level === 5 ? '<span class="long"> certain</span>' : ''}</button>`).join('');
     const others = p.stances.filter(s => s.person !== CONF.me).map(s => s.kind === 'reject' ? esc(s.person) + ' rejects' : esc(s.person) + ' ' + s.level).join(', ');
     box('k3-rate').innerHTML = `<span class="q">${stance ? (stance.kind === 'reject' ? 'You reject this.' : `You: ${stance.level} (${esc(LEVELS[stance.level])}).`) : 'How sure are you?'}</span>${levels}<span class="sep"></span>`
-      + `<button type="button" class="reject ${stance && stance.kind === 'reject' ? 'on' : ''}" data-act="reject" title="key r">Reject…</button>`
-      + `<button type="button" data-act="node" title="key c on the title">Note on the node…</button>`
+      + `<button type="button" class="reject ${stance && stance.kind === 'reject' ? 'on' : ''}" data-act="reject" title="key r">Reject<span class="long">…</span></button>`
+      + `<button type="button" data-act="node" title="key c on the title">Note<span class="long"> on the node…</span></button>`
       + (others ? `<span class="people">${others}</span>` : '');
     box('k3-rate').querySelectorAll('button[data-level]').forEach(b => b.onclick = () => react('support', {level: Number(b.dataset.level)}));
     box('k3-rate').querySelector('[data-act=reject]').onclick = () => compose('reject', 0, '');
@@ -573,7 +684,8 @@ SCRIPT = r"""
     } else if (answer.ok && kind === 'comment') {
       notesOf(n).push({id: answer.id, person: CONF.me, text: text.trim(), anchor: norm(anchor), time: new Date().toISOString(), handled: ''});
     }
-    if (answer.ok) { cy.$id(id).data({label: label(n), rejected: people(n).rejects ? 1 : 0}); if (reading === id) { rateBar(n); if (kind !== 'comment') placeNotes(); } }
+    if (answer.ok) { cy.$id(id).data({label: label(n), rejected: people(n).rejects ? 1 : 0}); if (reading === id) { rateBar(n); if (kind !== 'comment') placeNotes(); }
+                     renderStory(!reading && view === 'story'); }
     toast(answer.text);
     return answer;
   }
@@ -599,28 +711,358 @@ SCRIPT = r"""
   window.addEventListener('resize', () => { if (reading) placeNotes(); });
   box('k3-back').onclick = close;
 
+  /* ================================================================ the story: the work as a list */
+  /* Questions, hypotheses, and under each hypothesis the tests, probes and surveys that test it, under each of those
+     its results, and caveats under what they qualify. "Most relied on" lists what most else rests on, to grade first. */
+  const story = box('k3-story'), tree = box('k3-tree');
+  const natural = (a, b) => String(a).localeCompare(String(b), undefined, {numeric: true});
+  const ACTIONS = {test: 0, probe: 1, survey: 2};
+  const isAction = kind => Object.prototype.hasOwnProperty.call(ACTIONS, kind);
+  const byAction = (a, b) => ACTIONS[byId[a].kind] - ACTIONS[byId[b].kind] || natural(a, b);
+  const into = {}, outOf = {};
+  DATA.edges.forEach(e => { (into[e.target + ' ' + e.pred] = into[e.target + ' ' + e.pred] || []).push(e.source);
+                            (outOf[e.source + ' ' + e.pred] = outOf[e.source + ' ' + e.pred] || []).push(e.target); });
+  const sources = (id, pred) => (into[id + ' ' + pred] || []).filter(x => byId[x]);
+  const targets = (id, pred) => (outOf[id + ' ' + pred] || []).filter(x => byId[x]);
+  const plural = (count, word, many) => count + ' ' + (count === 1 ? word : many || word + 's');
+  const childCache = {};
+  function childrenOf(id) {
+    if (childCache[id]) return childCache[id];
+    const n = byId[id]; let list = [];
+    if (n.kind === 'question') list = sources(id, 'addresses').filter(x => byId[x].kind === 'hypothesis').sort(natural);
+    else if (n.kind === 'hypothesis') {
+      const testing = sources(id, 'tests').filter(x => isAction(byId[x].kind)).sort(byAction);
+      const actions = testing.concat(sources(id, 'about').filter(x => isAction(byId[x].kind) && !testing.includes(x)).sort(byAction));
+      const answered = new Set(actions.flatMap(a => sources(a, 'answers')));
+      list = actions.concat([...sources(id, 'supports'), ...sources(id, 'refutes')].filter(r => !answered.has(r)).sort(natural));
+    } else if (isAction(n.kind)) list = sources(id, 'answers').sort(natural);
+    list = list.concat(sources(id, 'qualifies').filter(x => byId[x].kind === 'caveat').sort(natural));
+    return childCache[id] = [...new Set(list)].filter(x => x !== id);
+  }
+  /* a result decides a hypothesis (or premise) when without it the standing would change */
+  const decides = {};                               // result id -> [{id, without}]: the standing it alone holds up
+  const standingOf = (pro, con) => pro && con ? 'contested' : con ? 'refuted' : pro ? 'supported' : 'untested';
+  DATA.nodes.filter(n => n.kind === 'hypothesis' || n.kind === 'premise').forEach(h => {
+    const pro = sources(h.id, 'supports'), con = sources(h.id, 'refutes'), now = standingOf(pro.length, con.length);
+    const note = (r, without) => { if (without !== now) (decides[r] = decides[r] || []).push({id: h.id, without}); };
+    pro.forEach(r => note(r, standingOf(pro.length - 1, con.length)));
+    con.forEach(r => note(r, standingOf(pro.length, con.length - 1)));
+  });
+  const withoutIt = r => 'without it, ' + decides[r].map(d => d.id + ' would be ' + d.without).join('; ');
+  const reasoning = DATA.nodes.filter(n => !n.entity && n.kind !== 'objection');
+  /* most relied on: what most was built on; a result that alone holds up a standing ranks with what it holds up */
+  const builtOn = n => n.relied_on_by || 0;
+  const rank = n => Math.max(builtOn(n), ...(decides[n.id] || []).map(d => builtOn(byId[d.id])));
+  const relied = reasoning.filter(n => n.kind !== 'question' && rank(n) > 0)
+    .sort((a, b) => rank(b) - rank(a) || (a.kind === 'result') - (b.kind === 'result') || natural(a.id, b.id));
+  const MOST = 5;
+  let sectionList = null;
+  function sections() {
+    if (sectionList) return sectionList;
+    const placed = new Set(), walk = id => { if (placed.has(id)) return; placed.add(id); childrenOf(id).forEach(walk); };
+    const questions = reasoning.filter(n => n.kind === 'question').map(n => n.id).sort(natural); questions.forEach(walk);
+    const hypotheses = reasoning.filter(n => n.kind === 'hypothesis' && !placed.has(n.id)).map(n => n.id).sort(natural); hypotheses.forEach(walk);
+    const loose = reasoning.filter(n => isAction(n.kind) && !placed.has(n.id)).map(n => n.id).sort(byAction); loose.forEach(walk);
+    reasoning.filter(n => n.kind === 'result' && !placed.has(n.id)).map(n => n.id).sort(natural).forEach(id => { loose.push(id); walk(id); });
+    const GROUND = {premise: 0, decision: 1, term: 2};
+    const rest = [];
+    reasoning.filter(n => !placed.has(n.id)).map(n => n.id)
+      .sort((a, b) => (GROUND[byId[a].kind] ?? 9) - (GROUND[byId[b].kind] ?? 9) || natural(byId[a].kind, byId[b].kind) || natural(a, b))
+      .forEach(id => { if (!placed.has(id)) { rest.push(id); walk(id); } });
+    const entities = DATA.nodes.filter(n => n.entity).map(n => n.id).sort(natural);
+    return sectionList = [
+      relied.length && {key: 'most', title: 'Most relied on', leaf: true, roots: relied.map(n => n.id),
+                        note: 'What most of the work was built on (tests and probes designed against it, what uses it), and results a standing hangs on. If one of these changes, what was built on it needs another look. Grade these first.',
+                        keys: 'Select a line and press 1 to 5, or open it.'},
+      questions.length && {key: 'q', title: 'Questions', roots: questions},
+      hypotheses.length && {key: 'h', title: questions.length ? 'Other hypotheses' : 'Hypotheses', roots: hypotheses},
+      loose.length && {key: 'a', title: 'Not tied to a hypothesis', roots: loose},
+      (rest.length || entities.length) && {key: 'g', title: 'What the work stands on', roots: rest.concat(entities)},
+    ].filter(Boolean);
+  }
+  let expanded = new Set(['most', 'q', 'h', 'a']);
+  try { const saved = JSON.parse(localStorage.getItem('k3-open') || 'null'); if (Array.isArray(saved)) expanded = new Set(saved); } catch (error) {}
+  const saveOpen = () => { try { localStorage.setItem('k3-open', JSON.stringify([...expanded])); } catch (error) {} };
+  let rows = [], cursor = null, query = '';
+  const matches = (id, q) => { const d = byId[id]; return (d.id + ' ' + d.title + ' ' + d.kind + ' ' + (d.label || '') + ' ' + (d.tags || []).join(' ')).toLowerCase().includes(q); };
+  function flatten() {
+    const out = [], q = query.toLowerCase().trim();
+    const visit = (id, depth, key, path, leaf) => {
+      const kids = leaf || path.includes(id) ? [] : childrenOf(id);
+      const isOpen = kids.length > 0 && (q ? true : expanded.has(key));
+      let below = [];
+      if (isOpen) kids.forEach(kid => { below = below.concat(visit(kid, depth + 1, key + '/' + kid, path.concat(id), false)); });
+      if (q && !matches(id, q) && !below.length) return [];
+      return [{id, depth, key, kids: kids.length, open: isOpen && below.length > 0}, ...below];
+    };
+    sections().forEach(section => {
+      const isOpen = q ? true : expanded.has(section.key);
+      const roots = section.key === 'most' && !expanded.has('most+') && !q ? section.roots.slice(0, MOST) : section.roots;
+      let inner = [];
+      if (isOpen) roots.forEach(root => { inner = inner.concat(visit(root, 1, section.key + ':' + root, [], section.leaf)); });
+      if (q && !inner.length) return;
+      out.push({section, depth: 0, key: section.key, kids: section.roots.length, open: isOpen});
+      out.push(...inner);
+      if (section.key === 'most' && isOpen && !q && section.roots.length > MOST)
+        out.push({more: true, key: 'most+', depth: 1, count: section.roots.length - MOST, showing: expanded.has('most+')});
+    });
+    return out;
+  }
+  function labelMix(results) {
+    const counts = {}; results.forEach(r => { const l = byId[r].label || 'exploratory'; counts[l] = (counts[l] || 0) + 1; });
+    const names = Object.keys(counts);
+    if (names.length === 1) return results.length === 1 ? names[0] : 'all ' + names[0];
+    return ['a priori', 'post hoc', 'exploratory'].filter(l => counts[l]).map(l => counts[l] + ' ' + l).join(', ');
+  }
+  const ref = id => `<span class="ref">${esc(id)}</span>`;
+  const STANDING_WORDS = {supported: '✓ supported', refuted: '✗ refuted', contested: '≠ contested', untested: 'untested'};
+  function chip(n) {
+    if (n.kind === 'hypothesis' || n.kind === 'premise') { const state = n.standing || 'untested';
+      return `<span class="chip c-${esc(state)}" title="${esc(n.kind)}: ${esc(state)}">${n.kind === 'premise' ? 'premise · ' : ''}${STANDING_WORDS[state] || esc(state)}</span>`; }
+    if (isAction(n.kind)) return `<span class="chip c-${n.kind}">${n.kind}</span>`;
+    if (n.kind === 'result') { const l = n.label || 'exploratory';
+      return `<span class="chip c-${esc(l.replace(/\s+/g, ''))}" title="result: ${esc(l)}">${esc(l)}</span>`; }
+    return `<span class="chip">${esc(n.kind)}</span>`;
+  }
+  function meta(n, row) {
+    const bits = [];
+    if (n.kind === 'question') bits.push(plural(childrenOf(n.id).filter(x => byId[x].kind === 'hypothesis').length, 'hypothesis', 'hypotheses'));
+    if (n.kind === 'hypothesis') {
+      const actions = childrenOf(n.id).filter(x => isAction(byId[x].kind));
+      ['test', 'probe', 'survey'].forEach(kind => { const c = actions.filter(x => byId[x].kind === kind).length; if (c) bits.push(plural(c, kind)); });
+      const results = [...new Set([...actions.flatMap(a => sources(a, 'answers')), ...sources(n.id, 'supports'), ...sources(n.id, 'refutes')])];
+      if (results.length) bits.push(plural(results.length, 'result') + ' (' + labelMix(results) + ')');
+      if (!actions.length && !results.length) bits.push('<span class="warn">nothing tests it yet</span>');
+    }
+    if (isAction(n.kind)) {
+      const plan = n.criteria;
+      const planTip = plan ? ` title="${esc([plan.missing && plan.missing.length ? 'still open: ' + plan.missing.join(', ') : '', plan.why || ''].filter(Boolean).join('. '))}"` : '';
+      if (plan && n.kind === 'test') bits.push(plan.have === plan.need ? `<span${planTip}>plan complete: a run now counts as <b>${esc(plan.would_be)}</b>${plan.would_be === 'post hoc' && plan.why ? ' (' + esc(cut(plan.why, 70)) + ')' : ''}</span>`
+                                                                     : `<span class="warn"${planTip}>plan ${plan.have} of ${plan.need}</span>: a run now is exploratory`);
+      if (plan && n.kind === 'probe') bits.push(plan.have === plan.need ? 'plan complete: can be promoted to a test' : `<span${planTip}>plan ${plan.have} of ${plan.need}</span>`);
+      const results = sources(n.id, 'answers'); bits.push(results.length ? plural(results.length, 'result') : 'no result yet');
+      const here = row ? row.key.split(/[:/]/) : [];
+      const also = targets(n.id, 'tests').filter(h => !here.includes(h));
+      if (also.length) bits.push((row && row.depth > 1 ? 'also tests ' : 'tests ') + also.map(ref).join(', '));
+      const about = targets(n.id, 'about').filter(h => byId[h].kind === 'hypothesis' && !here.includes(h) && !also.includes(h));
+      if (here.length > 1 && !targets(n.id, 'tests').includes(here[here.length - 2])) bits.push('about ' + ref(here[here.length - 2]) + ', does not test it');
+      else if (about.length) bits.push('about ' + about.map(ref).join(', '));
+    }
+    if (n.kind === 'result') {
+      const from = targets(n.id, 'answers'), here = row ? row.key.split(/[:/]/) : [];
+      if (from.length && !from.every(a => here.includes(a))) bits.push('from ' + from.map(ref).join(', '));
+      targets(n.id, 'supports').forEach(h => bits.push('supports ' + ref(h)));
+      targets(n.id, 'refutes').forEach(h => bits.push('<span class="warn">refutes ' + ref(h) + '</span>'));
+      if (decides[n.id]) bits.push('<b>' + esc(withoutIt(n.id)) + '</b>');
+    }
+    if (n.kind === 'caveat') { const on = targets(n.id, 'qualifies'); if (on.length) bits.push('qualifies ' + on.map(ref).join(', ')); }
+    if (n.entity) bits.push(esc(n.kind));
+    const x = objectionsOf(n);
+    if (x.open) bits.push(`<span class="${x.major ? 'warn' : ''}">⚑ ${plural(x.open, 'open objection')}${x.major ? ', ' + x.major + ' major' : ''}</span>`);
+    const serious = seriousFlags(n);
+    if (serious.length) bits.push(`<span class="warn">● ${esc(cut(serious[0], 90))}${serious.length > 1 ? ' (and ' + (serious.length - 1) + ' more)' : ''}</span>`);
+    const waiting = notesOf(n).filter(c => !c.handled).length;
+    if (waiting) bits.push('✎ ' + plural(waiting, 'note') + ' waiting');
+    return bits.map(b => `<span>${b}</span>`).join('');
+  }
+  function side(n, row) {
+    const p = people(n), me = mine(n), parts = [];
+    if (n.relied_on_by && (row.key.startsWith('most:') || !['hypothesis', 'question'].includes(n.kind)))
+      parts.push(`<span class="rely" title="${n.relied_on_by} nodes were built on it, directly or through others: tests and probes designed against it, what assumes or uses it, and what those carry. If it changes, they need another look."><b>${n.relied_on_by}</b> built on it</span>`);
+    if (p.rejects) parts.push(`<span class="g-rej" title="rejected by ${esc(p.stances.filter(s => s.kind === 'reject').map(s => s.person).join(', '))}">⊘ ${plural(p.rejects, 'reject')}</span>`);
+    if (p.supporters) parts.push(`<span class="g-on" title="mean support of ${plural(p.supporters, 'person', 'people')}, from 1 (maybe) to 5 (certain)">◆ ${p.mean_level}${p.supporters > 1 ? ' (' + p.supporters + ')' : ''}</span>`);
+    else if (!p.rejects && !n.entity && row.key.startsWith('most:')) parts.push('<span class="g-none">not graded</span>');
+    if (me) parts.push(`<span class="g-me">you: ${me.kind === 'reject' ? 'reject' : me.level}</span>`);
+    return parts.join('');
+  }
+  function rowHtml(row) {
+    if (row.section) {
+      const count = row.section.key === 'most' ? '' : `<span class="count">${row.kids}</span>`;
+      return `<div class="srow sec" role="treeitem" aria-level="1" aria-expanded="${row.open}" tabindex="-1" data-key="${esc(row.key)}">`
+        + `<span class="tw" aria-hidden="true">▸</span><span>${esc(row.section.title)}${count}</span>`
+        + (row.open && row.section.note ? `<span class="secnote">${esc(row.section.note)}${row.section.keys ? ' <span class="long">' + esc(row.section.keys) + '</span>' : ''}</span>` : '') + '</div>';
+    }
+    if (row.more) return `<div class="srow more" role="treeitem" aria-level="2" tabindex="-1" data-key="most+" style="--d:1"><span class="tw"></span>`
+      + `<span>${row.showing ? 'Show the first ' + MOST + ' only' : 'Show ' + row.count + ' more'}</span></div>`;
+    const n = byId[row.id];
+    return `<div class="srow" role="treeitem" aria-level="${row.depth + 1}"${row.kids ? ` aria-expanded="${row.open}"` : ''} tabindex="-1" `
+      + `data-key="${esc(row.key)}" data-id="${esc(row.id)}" style="--d:${row.depth}">`
+      + `<span class="tw" aria-hidden="true">${row.kids ? '▸' : ''}</span>`
+      + `<span class="sline"><span class="sid">${esc(n.id)}</span>${chip(n)}<span class="stitle">${esc(n.title)}</span></span>`
+      + `<span class="sside">${side(n, row)}</span><span class="smeta">${row.key.startsWith('most:') ? (decides[n.id] ? '<span><b>' + esc(withoutIt(n.id)) + '</b></span>' : '') : meta(n, row)}</span></div>`;
+  }
+  const rowElement = key => tree.querySelector(`.srow[data-key="${CSS.escape(key)}"]`);
+  function renderStory(focus) {
+    rows = flatten();
+    tree.innerHTML = rows.map(rowHtml).join('') || `<p class="empty" style="padding:12px">${query ? 'Nothing matches “' + esc(query) + '”.' : 'Nothing in the graph yet.'}</p>`;
+    if (!rows.some(row => row.key === cursor)) cursor = (rows.find(row => row.id && row.id === selected) || rows.find(row => row.id) || rows[0] || {}).key || null;
+    markCursor(focus);
+  }
+  function markCursor(focus) {
+    tree.querySelectorAll('.srow.at').forEach(e => { e.classList.remove('at'); e.tabIndex = -1; });
+    const element = cursor && rowElement(cursor); if (!element) return;
+    element.classList.add('at'); element.tabIndex = 0;
+    const row = rows.find(r => r.key === cursor);
+    selected = row && row.id ? row.id : null;
+    status();
+    if (focus) { element.focus({preventScroll: true}); element.scrollIntoView({block: 'nearest'}); }
+  }
+  function toggle(row, want) {
+    const key = row.more ? 'most+' : row.key, next = want === undefined ? !expanded.has(key) : want;
+    if (next) expanded.add(key); else expanded.delete(key);
+    saveOpen(); renderStory(true);
+  }
+  function everyKey() {
+    const keys = [], visit = (id, key, path) => { const kids = path.includes(id) ? [] : childrenOf(id);
+      if (kids.length) { keys.push(key); kids.forEach(kid => visit(kid, key + '/' + kid, path.concat(id))); } };
+    sections().forEach(section => { if (section.leaf || section.key === 'g') return; keys.push(section.key);
+      section.roots.forEach(root => visit(root, section.key + ':' + root, [])); });
+    return keys;
+  }
+  function toggleAll() {
+    const deep = [...expanded].some(key => key.includes(':'));
+    if (deep) expanded = new Set([...expanded].filter(key => !key.includes(':')));
+    else everyKey().forEach(key => expanded.add(key));
+    saveOpen(); renderStory(true); toast(deep ? 'Every line closed.' : 'Every line open.');
+  }
+  /* where a node sits in the story: its first place under a question, hypothesis or probe (not the "most relied on" list) */
+  function placeOf(id) {
+    let found = null;
+    const visit = (nid, key, path, chain) => { if (found) return;
+      if (nid === id) { found = chain.concat(key); return; }
+      if (path.includes(nid)) return;
+      childrenOf(nid).forEach(kid => visit(kid, key + '/' + kid, path.concat(nid), chain.concat(key))); };
+    sections().forEach(section => { if (found || section.key === 'most') return;
+      section.roots.forEach(root => visit(root, section.key + ':' + root, [], [section.key])); });
+    return found;
+  }
+  function reveal(id, options = {}) {
+    const here = rows.find(row => row.key === cursor);
+    if (here && here.id === id) return true;
+    const shown = rows.find(row => row.id === id && !row.key.startsWith('most:'));
+    if (shown) { cursor = shown.key; markCursor(!options.quiet); return true; }
+    const chain = placeOf(id); if (!chain) return false;
+    chain.slice(0, -1).forEach(key => expanded.add(key)); saveOpen();
+    cursor = chain[chain.length - 1];
+    if (query) { query = ''; filter.value = ''; }
+    renderStory(!options.quiet);
+    return true;
+  }
+  /* the branch a node is read from: the highlighted line when it holds the node (not in "most relied on"), else its first place */
+  let readKey = null;
+  function keyFor(id) {
+    if (readKey && readKey.split(/[:/]/).pop() === id) return readKey;
+    const here = rows.find(row => row.key === cursor);
+    if (here && here.id === id && !here.key.startsWith('most:')) return here.key;
+    return (placeOf(id) || []).slice(-1)[0] || '';
+  }
+  /* the trail in the reading view: H1 › E8 › R14 */
+  function trailOf(id) {
+    const key = keyFor(id);
+    const path = key.includes(':') ? key.split(':')[1].split('/') : [id];
+    return path[path.length - 1] === id ? path : [id];
+  }
+  function trailHtml(id) {
+    const n = byId[id], path = trailOf(id);
+    const steps = path.slice(0, -1).map(step => `<button type="button" data-go="${esc(step)}" title="${esc(byId[step].title)} (u goes up)">${esc(step)}</button><span>›</span>`).join('');
+    return `<span class="trail">${steps}<span class="here">${esc(n.id)}</span>${chip(n)}<span>${esc(n.kind)}</span></span>`;
+  }
+  function up(to) {
+    const key = keyFor(reading || selected), path = trailOf(reading || selected), target = to || path[path.length - 2];
+    if (!target) { bump(article); return; }
+    const cutAt = key.lastIndexOf('/' + target + '/') >= 0 ? key.lastIndexOf('/' + target + '/') + target.length + 1
+                : key.lastIndexOf(':' + target + '/') >= 0 ? key.lastIndexOf(':' + target + '/') + target.length + 1 : -1;
+    readKey = cutAt > 0 ? key.slice(0, cutAt) : null;
+    if (readKey) { readKey.split('/').slice(0, -1).reduce((acc, part, i) => { const next = i ? acc + '/' + part : part; expanded.add(next); return next; }, ''); saveOpen(); cursor = readKey; renderStory(false); }
+    open(target);
+  }
+  tree.addEventListener('click', ev => {
+    const element = ev.target.closest('.srow'); if (!element) return;
+    const row = rows.find(r => r.key === element.dataset.key); if (!row) return;
+    cursor = row.key; markCursor(false);
+    if (row.section || row.more || (row.kids && ev.target.closest('.tw'))) toggle(row);
+    else open(row.id, {push: true});
+  });
+  function storyKey(ev) {
+    const index = rows.findIndex(row => row.key === cursor), row = rows[index];
+    const go = to => { const target = rows[Math.max(0, Math.min(rows.length - 1, to))];
+      if (target && target.key !== cursor) { cursor = target.key; markCursor(true); } else bump(story); };
+    switch (ev.key) {
+      case 'ArrowDown': case 'j': case 's': go(index + 1); return true;
+      case 'ArrowUp': case 'k': case 'w': go(index - 1); return true;
+      case 'Home': go(0); return true;
+      case 'End': go(rows.length - 1); return true;
+      case 'PageDown': go(index + 12); return true;
+      case 'PageUp': go(index - 12); return true;
+      case 'ArrowRight': case 'd':
+        if (!row) return true;
+        if (row.kids && !row.open && !row.more) toggle(row, true); else if (row.open) go(index + 1); else bump(story);
+        return true;
+      case 'ArrowLeft': case 'a':
+        if (!row) return true;
+        if (row.open && !query) toggle(row, false);
+        else { const parent = rows.slice(0, index).reverse().find(r => r.depth < row.depth);
+               if (parent) { cursor = parent.key; markCursor(true); } else bump(story); }
+        return true;
+      case 'Enter': case ' ':
+        if (!row) return true;
+        if (row.section || row.more) toggle(row); else open(row.id, {push: true});
+        return true;
+      case 'x': toggleAll(); return true;
+      case 'Escape': if (query) { query = ''; filter.value = ''; renderStory(true); } return true;
+    }
+    return false;
+  }
+
+  /* ================================================================ two views: the story and the graph */
+  let view = 'story', graphSized = false;
+  try { if (localStorage.getItem('k3-view') === 'graph' && !narrow()) view = 'graph'; } catch (error) {}
+  function setView(next, options = {}) {
+    view = next; try { localStorage.setItem('k3-view', view); } catch (error) {}
+    story.hidden = view !== 'story'; box('k3-stage').hidden = view !== 'graph';
+    document.querySelectorAll('.tabs [data-view]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === view)));
+    filter.oninput();
+    if (view === 'graph') {
+      cy.resize(); if (!graphSized) { graphSized = true; readable(); }
+      if (selected) select(selected, {center: true});
+      if (!options.quiet) box('graph').focus({preventScroll: true});
+    } else {
+      if (!(selected && reveal(selected, {quiet: true}))) renderStory(false);
+      if (!options.quiet) markCursor(true);
+    }
+    status();
+  }
+  function backToView() { if (view === 'story') { if (selected) reveal(selected, {quiet: true}); markCursor(true); } else box('graph').focus(); }
+  document.querySelectorAll('.tabs [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+
   /* ================================================================ find, keys, status */
   const filter = box('k3-filter');
   filter.oninput = () => { const q = filter.value.toLowerCase().trim();
-    cy.nodes().forEach(n => { const d = byId[n.id()]; n.toggleClass('faded', !!q && !(d.id + ' ' + d.title + ' ' + d.tags.join(' ')).toLowerCase().includes(q)); }); };
+    cy.nodes().forEach(n => { const d = byId[n.id()]; n.toggleClass('faded', view === 'graph' && !!q && !matches(d.id, q)); });
+    if (view === 'story' && query !== filter.value) { query = filter.value; renderStory(false); } };
   filter.onkeydown = ev => {
-    if (ev.key === 'Enter') { ev.preventDefault(); const q = filter.value.toLowerCase().trim();
-      const hit = DATA.nodes.find(d => visibleNode(d.id) && (d.id.toLowerCase() === q || (d.id + ' ' + d.title + ' ' + d.tags.join(' ')).toLowerCase().includes(q)));
+    if (ev.key === 'Enter' || ev.key === 'ArrowDown') { ev.preventDefault(); const q = filter.value.toLowerCase().trim();
+      if (view === 'story') { const first = rows.find(row => row.id && (!q || matches(row.id, q)));
+        if (first) { cursor = first.key; markCursor(true); } else toast('Nothing matches “' + filter.value + '”.'); return; }
+      const hit = DATA.nodes.find(d => visibleNode(d.id) && (d.id.toLowerCase() === q || matches(d.id, q)));
       if (hit) { select(hit.id, {center: true}); box('graph').focus(); } else toast('Nothing matches “' + filter.value + '”.'); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); filter.value = ''; filter.oninput(); box('graph').focus(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); filter.value = ''; query = ''; filter.oninput(); if (view === 'story') renderStory(true); else box('graph').focus(); }
   };
   const keys = box('k3-keys');
-  function toggleKeys(show) { keys.hidden = show === undefined ? !keys.hidden : !show; if (!keys.hidden) keys.querySelector('.box').focus(); else (reading ? article : box('graph')).focus(); }
+  function toggleKeys(show) { keys.hidden = show === undefined ? !keys.hidden : !show; if (!keys.hidden) keys.querySelector('.box').focus(); else if (reading) article.focus(); else backToView(); }
   keys.onclick = ev => { if (ev.target === keys) toggleKeys(false); };
   const bar = box('k3-status');
   function status() {
     const n = selected && byId[selected];
-    let text = n ? `${n.id} · ${n.title}` + (n.flags.length ? ' — needs a look: ' + n.flags.join('; ') : '') : 'Click a node or press an arrow key; Enter reads it; ? lists the keys.';
+    let text = n ? `${n.id} · ${n.title}` + (n.flags.length ? ' — needs a look: ' + n.flags.join('; ') : '')
+                 : (view === 'story' ? 'Arrow keys move through the story; Enter reads a line; ? lists the keys.' : 'Click a node or press an arrow key; Enter reads it; ? lists the keys.');
     if (reading && at > 0) text = `${reading} · passage ${at} of ${blocks.length - 1}: c leaves a note on it`;
     bar.querySelector('.what').textContent = text;
     bar.querySelector('.keys').innerHTML = reading
-      ? '<kbd>j</kbd><kbd>k</kbd> passages <kbd>c</kbd> note <kbd>1</kbd>…<kbd>5</kbd> support <kbd>r</kbd> reject <kbd>←</kbd><kbd>→</kbd> links <kbd>Esc</kbd> graph <kbd>?</kbd> keys'
-      : '<kbd>←</kbd><kbd>→</kbd> links <kbd>↑</kbd><kbd>↓</kbd> lane <kbd>Enter</kbd> read <kbd>l</kbd> needs a look <kbd>1</kbd>…<kbd>5</kbd> support <kbd>?</kbd> keys';
+      ? '<kbd>j</kbd><kbd>k</kbd> passages <kbd>c</kbd> note <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>u</kbd> up <kbd>Esc</kbd> back <kbd>?</kbd> keys'
+      : view === 'story'
+      ? '<kbd>↑</kbd><kbd>↓</kbd> lines <kbd>→</kbd><kbd>←</kbd> open, close <kbd>Enter</kbd> read <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>v</kbd> graph <kbd>?</kbd> keys'
+      : '<kbd>←</kbd><kbd>→</kbd> links <kbd>↑</kbd><kbd>↓</kbd> lane <kbd>Enter</kbd> read <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>v</kbd> story <kbd>?</kbd> keys';
   }
   function toast(text) {
     let t = box('k3-toast'); if (!t) { t = document.createElement('div'); t.id = 'k3-toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.querySelector('.k3').append(t); }
@@ -637,8 +1079,13 @@ SCRIPT = r"""
     if (Date.now() - goPending < 1500) { goPending = 0;
       const to = {h: '/', k: '/kea3/help', c: '/kea3/chats'}[ev.key]; if (to) { ev.preventDefault(); location.href = to; }
       return; }
+    const onTab = ev.target instanceof Element && ev.target.closest('.tabs');
+    if (onTab && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) { ev.preventDefault(); setView(ev.key === 'ArrowLeft' ? 'story' : 'graph', {quiet: true});
+      document.querySelector(`.tabs [data-view="${view}"]`).focus(); return; }
+    if (view === 'story' && !reading && storyKey(ev)) { ev.preventDefault(); return; }
     let target = null, handled = true, moving = false;
     const where = () => reading || selected;
+    const inGraph = view === 'graph' && !reading;
     switch (ev.key) {
       case 'ArrowRight': case 'd': target = step(1); moving = true; break;
       case 'ArrowLeft': case 'a': target = step(-1); moving = true; break;
@@ -653,11 +1100,13 @@ SCRIPT = r"""
       case 'Escape': if (reading) close(); else clear(); break;
       case '/': if (reading) close(); filter.focus(); filter.select(); break;
       case '?': toggleKeys(true); break;
-      case 'f': if (!reading) fit(); else handled = false; break;
-      case 'z': if (!reading && selected) cy.animate({fit: {eles: cy.$id(selected).closedNeighborhood(':visible'), padding: 60}, duration: 200}); else handled = false; break;
+      case 'f': if (inGraph) fit(); else handled = false; break;
+      case 'z': if (inGraph && selected) cy.animate({fit: {eles: cy.$id(selected).closedNeighborhood(':visible'), padding: 60}, duration: 200}); else handled = false; break;
       case 'l': if (!reading) toggleAttention(); else handled = false; break;
-      case 'o': if (!reading) { box('k3-objections').checked = !box('k3-objections').checked; visibility(); } else handled = false; break;
-      case 'e': if (!reading) { box('k3-entities').checked = !box('k3-entities').checked; visibility(); } else handled = false; break;
+      case 'o': if (inGraph) { box('k3-objections').checked = !box('k3-objections').checked; visibility(); } else handled = false; break;
+      case 'e': if (inGraph) { box('k3-entities').checked = !box('k3-entities').checked; visibility(); } else handled = false; break;
+      case 'v': if (reading) close(); setView(view === 'story' ? 'graph' : 'story'); break;
+      case 'u': if (reading) up(); else handled = false; break;
       case '1': case '2': case '3': case '4': case '5': if (where()) react('support', {level: Number(ev.key)}); else toast('Select a node first.'); break;
       case 'r': if (reading) compose('reject', 0, ''); else if (selected) { open(selected, {push: true}); compose('reject', 0, ''); } else toast('Select a node first.'); break;
       case 'c': if (reading) noteHere(); else if (selected) { open(selected, {push: true}); compose('comment', 0, ''); } else toast('Select a node first.'); break;
@@ -666,8 +1115,8 @@ SCRIPT = r"""
     }
     if (!handled) return;
     ev.preventDefault();
-    if (target) { if (reading) open(target); else select(target); }
-    else if (moving) bump(reading ? article : null);
+    if (target) { if (reading) open(target); else if (view === 'story') reveal(target); else select(target); }
+    else if (moving) bump(reading ? article : view === 'story' ? story : null);
   });
 
   cy.on('tap', 'node', ev => open(ev.target.id(), {push: true}));
@@ -678,11 +1127,12 @@ SCRIPT = r"""
   window.addEventListener('popstate', () => {
     const id = decodeURIComponent(location.hash.slice(1));
     if (byId[id]) { pushed = !!(history.state && history.state.kea3); open(id); }
-    else if (reading) { pushed = false; reader.hidden = true; reading = null; composing = null; status(); box('graph').focus(); }
+    else if (reading) { pushed = false; reader.hidden = true; reading = null; composing = null; hideSelectionButton(); status(); backToView(); }
   });
   visibility();
   const start = decodeURIComponent(location.hash.slice(1));
-  if (byId[start]) open(start); else { status(); box('graph').focus({preventScroll: true}); }
+  setView(view, {quiet: !!byId[start]});
+  if (byId[start]) open(start);
 })();
 """
 
@@ -702,27 +1152,40 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
                    for item in attention)
     legend = "".join(f"<span><i style='background:{COLOURS[kinds[0]]}'></i>{_esc(label)}</span>" for label, kinds in LANES)
     conf = {"lanes": LANES, "colours": COLOURS, "edges": EDGE_COLOURS, "levels": LEVEL_WORDS, "token": token, "me": person}
+    counts = _story_counts(nodes)
     body = (
         "<div class='k3'>"
-        "<div class='stage'>"
+        f"<div class='k3bar'><h1 title='{len(reasoning)} nodes and {len(graph.get('edges') or [])} links, written for a "
+        f"{_esc(graph.get('audience') or 'reader')}'>{_esc(name)}</h1>"
+        "<div class='tabs' role='tablist' aria-label='View'>"
+        "<button type='button' role='tab' data-view='story' aria-selected='true' title='The work as a list (v)'>Story</button>"
+        "<button type='button' role='tab' data-view='graph' aria-selected='false' title='The work as a graph (v)'>Graph</button>"
+        "</div><kbd class='hint'>v</kbd>"
+        "<input type='search' id='k3-filter' placeholder='Find by id, word or tag  ( / )' aria-label='Find a node'>"
+        "<span class='spacer'></span>"
+        f"<button id='k3-attn-button' type='button' aria-expanded='false' aria-label='Needs a look: {len(attention)}'>"
+        f"<span class='long'>Needs a look · </span><span class='short'>⚑ </span>{len(attention)} <kbd class='hint'>l</kbd></button>"
+        f"<a class='button wide' href='/kea3/chats'>Conversations · {len(chats)}</a></div>"
+        "<div class='storyview' id='k3-story' role='region' aria-label='The story'><div class='tree-wrap'>"
+        f"<div class='tree'><p class='lede'>{counts}</p>"
+        "<div id='k3-tree' role='tree' aria-label='The work: questions, hypotheses, their tests, probes and results'></div>"
+        "</div></div></div>"
+        "<div class='stage' id='k3-stage' hidden>"
         "<div id='graph' tabindex='0' role='application' aria-label='The graph: arrow keys move, Enter reads a node, "
         "question mark lists the keys'></div>"
-        f"<div class='tools'><h1 title='{len(reasoning)} nodes and {len(graph.get('edges') or [])} links, written for a "
-        f"{_esc(graph.get('audience') or 'reader')}'>{_esc(name)}</h1>"
-        "<input type='search' id='k3-filter' placeholder='Find by id, word or tag  ( / )' aria-label='Find a node'>"
-        "<label><input type='checkbox' id='k3-objections'> objections <kbd>o</kbd></label>"
-        "<label><input type='checkbox' id='k3-entities' checked> data and entities <kbd>e</kbd></label>"
-        "<button id='k3-fit' type='button'>Fit <kbd>f</kbd></button><span class='spacer'></span>"
-        f"<button id='k3-attn-button' type='button' aria-expanded='false'>Needs a look · {len(attention)} <kbd>l</kbd></button>"
-        f"<a class='button' href='/kea3/chats'>Conversations · {len(chats)}</a></div>"
+        "<div class='tools'>"
+        "<label><input type='checkbox' id='k3-objections'> objections <kbd class='hint'>o</kbd></label>"
+        "<label><input type='checkbox' id='k3-entities' checked> data and entities <kbd class='hint'>e</kbd></label>"
+        "<button id='k3-fit' type='button'>Fit <kbd class='hint'>f</kbd></button></div>"
+        f"<div class='legend'>{legend}<span>Border: solid test, dashed probe, dotted survey; dark result a priori, orange "
+        "post hoc; double red: may be wrong (rests on something refuted or rejected, contested, changed since its review)"
+        "</span><span>✓ supported ✗ refuted ≠ contested ⊘ rejected ⚑ objections ◆ mean support ✎ notes waiting</span></div>"
+        "</div>"
         "<div class='attn' id='k3-attn' hidden><h2>Needs a look <kbd>n</kbd> <kbd>p</kbd></h2>"
         + (f"<table class='att'><tbody>{rows}</tbody></table>" if rows else "<p class='empty'>Nothing needs a look.</p>")
         + "</div>"
-        f"<div class='legend'>{legend}<span>· ✓ supported ✗ refuted ≠ contested ⊘ rejected ⚑ objections ◆ mean "
-        "support ✎ notes waiting</span></div>"
-        "</div>"
         "<div class='read' id='k3-read' hidden role='region' aria-label='The node'>"
-        "<div class='readbar'><button type='button' id='k3-back' title='Esc'>← Graph</button>"
+        "<div class='readbar'><button type='button' id='k3-back' title='Esc'>← Back</button>"
         "<span class='where' id='k3-where'></span><div class='levels' id='k3-rate'></div></div>"
         "<div class='scroll' id='k3-scroll'><div class='page'><article class='md' id='k3-text' tabindex='-1'></article>"
         "<aside class='notes' id='k3-notes' aria-label='Notes'></aside></div></div>"
@@ -738,6 +1201,26 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
         "<script src='/kea3/cytoscape.min.js'></script><script src='/kea3/marked.min.js'></script>"
         f"<script>{SCRIPT}</script>")
     return _page(f"{name} · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
+
+
+def _story_counts(nodes: list[dict]) -> str:
+    """One line over the story: how many of each kind, and how the results were labelled."""
+    def count(kind: str) -> int:
+        return sum(1 for node in nodes if node.get("kind") == kind and not node.get("entity"))
+    words = {"question": ("question", "questions"), "hypothesis": ("hypothesis", "hypotheses"), "test": ("test", "tests"),
+             "probe": ("probe", "probes"), "survey": ("survey", "surveys"), "result": ("result", "results")}
+    parts = [f"{count(kind)} {one if count(kind) == 1 else many}" for kind, (one, many) in words.items() if count(kind)]
+    labels: dict[str, int] = {}
+    for node in nodes:
+        if node.get("kind") == "result":
+            labels[node.get("label") or "exploratory"] = labels.get(node.get("label") or "exploratory", 0) + 1
+    if labels:
+        parts[-1] += " (" + ", ".join(f"{labels[name]} {name}" for name in ("a priori", "post hoc", "exploratory")
+                                      if labels.get(name)) + ")"
+    objections = sum(1 for node in nodes if node.get("kind") == "objection" and node.get("open"))
+    if objections:
+        parts.append(f"{objections} open objection{'' if objections == 1 else 's'}")
+    return _esc(" · ".join(parts)) + ("." if parts else "")
 
 
 def _counts(item: dict) -> str:
@@ -849,31 +1332,57 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "review that does not hold it back), a node is reviewed again once its objections are handled and it "
         "changed, and every node that much of "
         "the work rests on and that nobody has rated yet is listed under <i>Needs a look</i>.</p>"
+        "<h2>The story</h2>"
+        "<p>The page opens on the story: the work as a list you read from top to bottom. <b>Most relied on</b> comes "
+        "first: the nodes most of the work was built on (the number says how many nodes, directly or through others: "
+        "tests and probes designed against it, what assumes or uses it, and what those carry), and results a "
+        "hypothesis's standing hangs on. If one of these changes, what was built on it needs another look. Grade these "
+        "first. Then the questions and hypotheses, each with one line "
+        "on where it stands (supported, refuted, contested or untested) and what tests it. Open a hypothesis (click "
+        "the arrow, or <kbd>→</kbd>) to see its tests and probes, and open those to see their results, with the caveats "
+        "under what they qualify. Surveys and probes that test no hypothesis come after, and last what the work stands "
+        "on: premises, decisions, terms and data.</p>"
+        "<ul><li>A <b>test</b> (solid blue tag) says how much of its plan is fixed (prediction, method, replicate "
+        "unit, smallest effect, error rate, data, rivals) and how a run now would count: <b>a priori</b> only when "
+        "the plan was complete before any result on these data; <b>post hoc</b> when the plan was set or changed after "
+        "results were seen; <b>exploratory</b> while the plan is incomplete.</li>"
+        "<li>A <b>probe</b> (dashed green tag) is exploratory; its line says how much of a plan it has. With the "
+        "whole plan in place it can be promoted to a test.</li>"
+        "<li>A <b>result</b> carries its label: <b>a priori</b> (dark), <b>post hoc</b> (orange) or "
+        "<b>exploratory</b> (grey). Its line says what it supports or refutes, and, for example, <b>without it, H7 "
+        "would be untested</b> when the standing of H7 hangs on it alone: such a result is worth a close look.</li>"
+        "<li><b>⚑</b> counts the review's open objections (red when one is major); <b>●</b> marks a node that may be "
+        "wrong: it rests on something refuted or rejected, results disagree about it, or it changed since its "
+        "review.</li></ul>"
         "<h2>The graph</h2>"
-        f"<p>The graph fills the window, laid out in lanes from left to right:</p><ul>{lanes}</ul>"
+        f"<p><b>Graph</b> (or <kbd>v</kbd>) shows the same work as a graph, laid out in lanes from left to right:</p><ul>{lanes}</ul>"
         "<p>An arrow points from a node to what it rests on or bears on (a result <i>answers</i> a survey and "
         "<i>supports</i> a hypothesis; a probe or test <i>tests</i> a hypothesis; a caveat <i>qualifies</i> a result). Within a "
         "lane, nodes sit next to what they link to, so the picture is the same at every visit.</p>"
-        "<ul><li>A <b>double red rim</b> means the node needs a look: it rests on something refuted or rejected, has "
-        "open objections, changed since its review, or is hard to read for this hub's readers. <i>Needs a look</i> "
-        "(top right, or <kbd>l</kbd>) lists them.</li>"
+        "<ul><li>The border tells the kind of analysis: solid for a test, dashed for a probe, dotted for a survey. A "
+        "result a priori is dark, post hoc orange.</li>"
+        "<li>A <b>double red rim</b> means the node may be wrong: it rests on something refuted or rejected, results "
+        "disagree about it, or it changed since its review. <i>Needs a look</i> (top right, or <kbd>l</kbd>) lists "
+        "these and also nodes with open objections, wording that is hard to read for this hub's readers, or that "
+        "nobody has rated yet, the most relied on first.</li>"
         "<li><b>✓ ✗ ≠</b>: results support, refute, or disagree about a hypothesis or premise.</li>"
         "<li><b>⊘</b>: someone rejects the node. <b>⚑3</b>: three objections from the review are still open (tick "
         "<i>objections</i> to see them). <b>◆4</b>: the mean support of the people who rated it. <b>✎2</b>: two notes "
         "wait for Claude.</li></ul>"
         "<h2>Reading a node</h2>"
-        "<p>Click a node (or select it with the arrow keys and press Enter) to read it: Kea3's text in large type, with "
+        "<p>Click a line or a node (or select it with the arrow keys and press Enter) to read it: Kea3's text in large type, with "
         "the notes people left in the margin on the right, each beside the passage it is about (on a phone, under it). "
         "The text says what the node says, where it stands, what a probe or test still needs before its result can count as "
         "fixed in advance, the numbers recorded, its connections (click an id to go there), and the review's "
-        "objections. <kbd>Esc</kbd> or the browser's back button returns to the graph.</p>"
+        "objections. The bar on top shows the trail, such as H1 › E8 › R14: click a step, or press <kbd>u</kbd>, to go "
+        "up. <kbd>Esc</kbd> or the browser's back button returns to where you were.</p>"
         "<h2>Notes</h2>"
         "<p>Click a passage (or move to it with <kbd>j</kbd> and <kbd>k</kbd>) and press <kbd>c</kbd> or the <b>+</b> "
         "beside it to leave a note on it; select a few words to leave a note on just those. A note on the title, or "
         "<i>Note on the node</i>, is about the whole node. Claude takes each note up in the next conversation: it "
         "changes the passage, adds a caveat, or says why not; the note then shows what was done.</p>"
         "<h2>Rating a node</h2>"
-        "<p>Say how sure you are that it holds: <b>1</b> maybe, <b>2</b> somewhat sure, <b>3</b> fairly sure, <b>4</b> "
+        "<p>In the story, the graph or the reading view, select a node and say how sure you are that it holds: <b>1</b> maybe, <b>2</b> somewhat sure, <b>3</b> fairly sure, <b>4</b> "
         "quite sure, <b>5</b> certain. Or <b>reject</b> it, with the reason. A new rating replaces your earlier one. A "
         "reject flags the node and everything that rests on it until you change your rating. Ratings and notes are "
         "recorded as yours, and you can give them by voice as well (\"I'm fairly sure about H1\", \"I reject R3: the "
@@ -885,7 +1394,8 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "in the graph, partly, missing, or said differently. <a href='/kea3/chats'>Conversations</a> shows them; Claude "
         "takes up what is missing in the next conversation. This is how we see whether talking builds the graph "
         "well.</p>"
-        f"<h2>Keys</h2><p>The pages work without a mouse. The keys are those of Kea 1's graph where they mean the same.</p>"
+        f"<h2>Keys</h2><p>The pages work without a mouse, and on a phone by touch. The keys are those of Kea 1's graph "
+        "where they mean the same.</p>"
         f"{keys_table('keys')}"
         "</div></div>")
     return _page(f"Kea3 help · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
