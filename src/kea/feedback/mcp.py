@@ -461,7 +461,9 @@ TOOLS = [
 ]
 
 INSTRUCTIONS = (
-    "Kea: a research project as linked pages (experiment, questions, premises, hypotheses, steps, results, "
+    "The lab's work is in Kea's research graph (the kea3_* tools below). The projects of list_projects and kea2_* "
+    "are earlier ones, mostly archived: an archived project can be read, not changed. "
+    "Kea project sites: a research project as linked pages (experiment, questions, premises, hypotheses, steps, results, "
     "conclusions, caveats, decisions). Pages are named by number (Q1, H2, S3, R1). The person is often listening "
     "(voice): answer in short spoken sentences, name pages by number and title, and do not read out ids or version "
     "strings. A sign-off is the person's own decision: sign only a page (or one question's design) they have just "
@@ -531,7 +533,8 @@ class Server:
         lines = []
         for name in self.projects():
             config = self.hub.config(name) or {}
-            lines.append(f"{name}: {config.get('title') or name} (your role: {accounts.role_label(self.role(name))})")
+            lines.append(f"{name}: {config.get('title') or name} (" + (f"archived on {config['archived']}: read only"
+                         if config.get("archived") else f"your role: {accounts.role_label(self.role(name))}") + ")")
         lines += kea2link.project_lines(self)
         lines += kea3link.project_lines(self)
         sign = "can sign and comment" if self.link.get("sign") else "reads only"
@@ -545,7 +548,10 @@ class Server:
         for node in nodes:
             if node.get("type") == "experiment":
                 out.append(f"Experiment: {node.get('title')}. {node.get('short', '')}")
-        out.append(f"Review cycle: {current.state}.")
+        if archived_on := self.hub.archived_on(project.name):
+            out.append(f"Archived on {archived_on}: kept to read; nothing can be signed, commented or harvested.")
+        else:
+            out.append(f"Review cycle: {current.state}.")
         agent = cycle.watcher_status(cycle.read_heartbeat_info(project.cycle_path.parent / "heartbeat.json"))
         if agent.get("text"):
             out.append(f"The agent: {agent['text']}.")
@@ -695,6 +701,8 @@ class Server:
         if not self.link.get("sign"):
             raise ToolError("this link reads only; this needs a link made with --sign")
         project = self.project(_project_arg(args))
+        if archived_on := self.hub.archived_on(project.name):
+            raise ToolError(f"{project.name} is archived (since {archived_on}): it can be read, not changed")
         if accounts.rank(self.role(project.name)) < accounts.rank(need):
             raise ToolError(f"your role in {project.name} is {accounts.role_label(self.role(project.name))}; "
                             f"this needs {accounts.role_label(need)}")

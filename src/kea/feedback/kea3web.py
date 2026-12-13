@@ -388,7 +388,7 @@ KEYS = [
                         ("Esc", "back to where you were (or close the note you are writing)")]),
     ("Grading (anywhere)", [("1 … 5", "support it: 1 maybe, 2 somewhat sure, 3 fairly sure, 4 quite sure, 5 certain"),
                                    ("r", "reject it: say why (Ctrl+Enter sends)")]),
-    ("Elsewhere", [("?", "these keys; Esc closes"), ("l", "the list of what needs a look"), ("g h", "the hub's front page"), ("g k", "the help page"),
+    ("Elsewhere", [("?", "these keys; Esc closes"), ("l", "the list of what needs a look"), ("g a", "the archive: earlier projects"), ("g k", "the help page"),
                    ("g c", "the saved conversations")]),
 ]
 
@@ -1480,7 +1480,7 @@ SCRIPT = r"""
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target instanceof Element && ev.target.closest('a, button, tr.row')) return;
     if (!keys.hidden) { if (ev.key === 'Escape' || ev.key === '?') { ev.preventDefault(); toggleKeys(false); } return; }
     if (Date.now() - goPending < 1500) { goPending = 0;
-      const to = {h: '/', k: '/kea3/help', c: '/kea3/chats'}[ev.key]; if (to) { ev.preventDefault(); location.href = to; }
+      const to = {a: '/archive', k: '/kea3/help', c: '/kea3/chats'}[ev.key]; if (to) { ev.preventDefault(); location.href = to; }
       return; }
     const onTab = ev.target instanceof Element && ev.target.closest('.tabs');
     if (onTab && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) { ev.preventDefault(); setView(ev.key === 'ArrowLeft' ? 'claims' : 'story', {quiet: true});
@@ -1543,11 +1543,11 @@ SCRIPT = r"""
 def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign_out_url: str) -> str:
     """The graph page: the graph full screen, the reading view with notes in the margin, keys everywhere."""
     right = (f"<a class='wide' href='/kea3/chats'>Conversations</a><a class='wide' href='/kea3/help'>Help</a>"
-             f"<a class='wide' href='/'>Your projects</a><span class='who'>{_esc(person)}</span>"
+             f"<a class='wide' href='/archive'>Archive</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
     nodes = graph.get("nodes") or []
     reasoning = [node for node in nodes if not node.get("entity")]
-    name = str(graph.get("name") or "Kea3")
+    name = str(graph.get("name") or "Kea")
     attention = graph.get("attention") or []
     chats = graph.get("conversations") or []
     rows = "".join(f"<tr class='row' tabindex='0' data-id='{_esc(item.get('id'))}'><td><b>{_esc(item.get('id'))}</b> "
@@ -1639,7 +1639,7 @@ def _counts(item: dict) -> str:
 
 def conversations_page(hub_title: str, domain: str, person: str, graph: dict, sign_out_url: str) -> str:
     """https://<domain>/kea3/chats: the conversations the chat agent saved, and how much of each the graph holds."""
-    right = (f"<a href='/kea3'>Claims</a><a href='/kea3/help'>Help</a><span class='who'>{_esc(person)}</span>"
+    right = (f"<a href='/'>Claims</a><a href='/kea3/help'>Help</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
     chats = graph.get("conversations") or []
     rows = "".join(
@@ -1665,7 +1665,7 @@ CHAT_SCRIPT = r"""
   const CHAT = JSON.parse(document.getElementById('kea3-chat').textContent);
   const safe = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const renderer = typeof marked === 'undefined' ? null : new marked.Renderer();
-  if (renderer) renderer.link = (href, title, text) => /^#/.test(href || '') ? `<a href="/kea3${href}">${text}</a>`
+  if (renderer) renderer.link = (href, title, text) => /^#/.test(href || '') ? `<a href="/${href}">${text}</a>`
                                          : /^https?:/.test(href || '') ? `<a href="${safe(href).replace(/"/g, '&quot;')}">${text}</a>` : text;
   document.getElementById('k3-log').innerHTML = renderer ? marked.parse(safe(CHAT.text), {renderer, gfm: true, breaks: true})
                                                          : '<pre style="white-space:pre-wrap">' + safe(CHAT.text) + '</pre>';
@@ -1675,7 +1675,7 @@ CHAT_SCRIPT = r"""
 
 def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign_out_url: str) -> str:
     """https://<domain>/kea3/chat/<id>: one saved conversation, with the capture check beside it."""
-    right = (f"<a href='/kea3/chats'>Conversations</a><a href='/kea3'>Graph</a><span class='who'>{_esc(person)}</span>"
+    right = (f"<a href='/kea3/chats'>Conversations</a><a href='/'>Claims</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
     capture = chat.get("capture") or {}
     status = str(chat.get("capture_status") or "")
@@ -1688,7 +1688,7 @@ def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign
         items = "".join(
             f"<div class='point'><div>{_esc(point.get('said'))}</div><div class='meta'>{_esc(point.get('who') or '')}"
             f"{' · ' + _esc(point.get('kind')) if point.get('kind') else ''}"
-            + "".join(f" · <a href='/kea3#{_esc(node)}'>{_esc(node)}</a>" for node in point.get("nodes") or [])
+            + "".join(f" · <a href='/#{_esc(node)}'>{_esc(node)}</a>" for node in point.get("nodes") or [])
             + "</div>" + (f"<div class='meta'>{_esc(point.get('note'))}</div>" if point.get("note") else "") + "</div>"
             for point in chosen)
         groups.append(f"<h2 class='v-{verdict}'>{_esc(VERDICT_WORDS[verdict])} · {len(chosen)}</h2>{items}")
@@ -1703,7 +1703,7 @@ def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign
         head = f"<p class='problem'>The check could not run: {_esc(str(capture.get('error') or '')[:300])}</p>"
     else:
         head = "<p class='empty'>Not checked yet" + ("" if chat.get("complete") else " (parts are still missing)") + ".</p>"
-    nodes = " ".join(f"<a href='/kea3#{_esc(node)}'>{_esc(node)}</a>" for node in chat.get("nodes") or [])
+    nodes = " ".join(f"<a href='/#{_esc(node)}'>{_esc(node)}</a>" for node in chat.get("nodes") or [])
     body = (
         "<div class='k3'><div class='chat'><div><h1 class='page'>" + _esc(chat.get("title")) + "</h1>"
         f"<p class='empty'>With {_esc(chat.get('person'))}, saved by {_esc(chat.get('saved_by'))} "
@@ -1718,12 +1718,12 @@ def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign
 
 
 def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
-    """https://<domain>/kea3/help: what Kea3 is, what the pages show, notes, ratings, conversations and the keys."""
-    right = (f"<a href='/kea3'>Claims</a><a href='/'>{'Your projects' if signed_in else 'Projects'}</a>")
+    """https://<domain>/kea3/help: what Kea is, what the pages show, notes, ratings, conversations and the keys."""
+    right = ("<a href='/'>Claims</a><a href='/archive'>Archive</a>" if signed_in else "<a href='/'>Sign in</a>")
     body = (
-        "<div class='k3'><div class='doc'><h1 class='page'>Kea3: help</h1>"
-        "<h2>What Kea3 is</h2>"
-        "<p>Kea3 keeps a research project as a graph: the questions we ask, the hypotheses that could answer them, the "
+        "<div class='k3'><div class='doc'><h1 class='page'>Help</h1>"
+        "<h2>What Kea is</h2>"
+        "<p>Kea keeps a research project as a graph: the questions we ask, the hypotheses that could answer them, the "
         "premises and decisions they rest on, the surveys, probes and tests that were run, their results, and the "
         "caveats and objections that qualify them. A <b>probe</b> is a careful but exploratory analysis, not fixed in "
         "advance; a <b>test</b> is formal and planned: its prediction, method, data, replicate unit, threshold and "
@@ -1776,7 +1776,7 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "<kbd>]</kbd> goes to the rival's evidence, Enter reads a line, Esc goes back. The <b>Story</b> tab (or "
         "<kbd>v</kbd>) lists everything; finding (<kbd>/</kbd>) works there.</p>"
         "<h2>Reading a node</h2>"
-        "<p>Click a line or a node (or select it with the arrow keys and press Enter) to read it: Kea3's text on the "
+        "<p>Click a line or a node (or select it with the arrow keys and press Enter) to read it: Kea's text on the "
         "left, in large type. The text says what the node says, where it stands, what a probe or test still needs "
         "before its result can count as fixed in advance, and the numbers recorded. The title starts with the kind and "
         "the id (<i>Objection X7</i>; the kind's meaning on hover). On the right: its <b>connections</b> (what it tests, what tests it, what it uses, its results) and the review's "
@@ -1813,11 +1813,11 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "where they mean the same.</p>"
         f"{keys_table('keys')}"
         "</div></div>")
-    return _page(f"Kea3 help · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
+    return _page(f"Help · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
 
 
 def problem_page(hub_title: str, domain: str, person: str, text: str, sign_out_url: str) -> str:
-    right = f"<a href='/'>Your projects</a><span class='who'>{_esc(person)}</span><a href='{_esc(sign_out_url)}'>Sign out</a>"
-    body = (f"<div class='k3'><div class='doc'><h1 class='page'>Kea3</h1><p class='problem'>This cannot be shown now: "
+    right = f"<a href='/archive'>Archive</a><span class='who'>{_esc(person)}</span><a href='{_esc(sign_out_url)}'>Sign out</a>"
+    body = (f"<div class='k3'><div class='doc'><h1 class='page'>Kea</h1><p class='problem'>This cannot be shown now: "
             f"{_esc(text)}.</p></div></div>")
-    return _page(f"Kea3 · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
+    return _page(f"Kea · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")

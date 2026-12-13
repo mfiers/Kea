@@ -205,17 +205,52 @@ ORCID_SIGN_IN = """<p>Sign in with your ORCID iD. One sign-in opens every projec
 </details>"""
 
 
+def archived_words(archived_on: str) -> str:
+    return f"this project was archived on {archived_on}: it can be read, not changed"
+
+
+ARCHIVED_BANNER = ("<div class='kea-archived' role='note' title='This site is kept to read: its comments stay, nothing "
+                   "can be added.' style='position:fixed;top:48px;right:12px;z-index:2147483647;background:#ece9e2;"
+                   "color:#2b2b2b;border:1px solid #b9b2a3;border-radius:999px;padding:3px 10px;font:13px/1.4 system-ui,"
+                   "sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.2)'>Archived {date} · read only</div>")
+
+
+class SiteFiles(StaticFiles):
+    """The site's files; an archived project's pages carry a line saying so (added as they are served, so a site
+    built by any Kea version gets it without a rebuild)."""
+
+    def __init__(self, *args, archived=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.archived = archived or (lambda: "")
+
+    async def get_response(self, path: str, scope) -> Response:
+        archived_on = self.archived()
+        if not archived_on:
+            return await super().get_response(path, scope)
+        scope = dict(scope, headers=[(key, value) for key, value in scope["headers"]
+                                     if key not in (b"if-none-match", b"if-modified-since")])
+        response = await super().get_response(path, scope)
+        if not isinstance(response, FileResponse) or not str(response.media_type or "").startswith("text/html"):
+            return response
+        page = Path(response.path).read_text(encoding="utf-8", errors="replace")
+        banner = ARCHIVED_BANNER.format(date=html.escape(archived_on))
+        match = re.search(r"<body[^>]*>", page, flags=re.IGNORECASE)
+        page = page[:match.end()] + banner + page[match.end():] if match else banner + page
+        return HTMLResponse(page, status_code=response.status_code, headers={"Cache-Control": "no-cache"})
+
+
 class PasswordGate(BaseHTTPMiddleware):
     """Lets a request through with the site password's cookie or a signed-in account (kea hub, ORCID). Refuses a
     write whose Origin is another host: project sites on sibling subdomains are 'same site' for the browser, so
     without this a page of one project could post to another project's API with the reader's cookie."""
 
-    def __init__(self, app, token: str, account=None, public=None, sso_url=None):
+    def __init__(self, app, token: str, account=None, public=None, sso_url=None, archived=None):
         super().__init__(app)
         self.token = token
         self.account = account
         self.public = public or (lambda: False)
         self.sso_url = sso_url                   # kea hub: where to ask for an existing hub session (or None)
+        self.archived = archived or (lambda: "")
 
     async def dispatch(self, request: Request, call_next):
         path = local_path(request)
@@ -224,6 +259,8 @@ class PasswordGate(BaseHTTPMiddleware):
                 and origin.split("://")[-1].lower() != request.headers.get("host", "").lower():
             return JSONResponse({"error": "cross-site request refused"}, status_code=403)
         writing = request.method not in ("GET", "HEAD", "OPTIONS")
+        if writing and path not in ("/login", "/logout") and (archived_on := self.archived()):
+            return JSONResponse({"error": archived_words(archived_on), "read_only": True}, status_code=403)
         account = self.account(request) if self.account else None
         if account:
             request.scope["kea_account"] = account
@@ -281,6 +318,7 @@ class SiteSpec:
     hub_menu: Callable[[dict | None], dict] | None = None   # kea hub: {home, projects} for the reader's name menu
     attachments_dir: Path | None = None    # files attached to comments; None = attachments/ beside the comment log
     max_attachment_mb: float = store.DEFAULT_ATTACHMENT_MB
+    archived: Callable[[], str] | None = None   # kea hub: the date the project was archived ('' = not archived)
 
 
 def make_app(site_dir: Path, events_path: Path, password: str, cycle_path: Path | None = None,
@@ -306,6 +344,7 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                                                          spec.heartbeat_path)
     token = spec.reader_token
     throttle = LoginThrottle()
+    archived_on = spec.archived or (lambda: "")
     attachment_root = spec.attachments_dir or events_path.parent / "attachments"
 
     def auth_token_for(password: str) -> str:
@@ -341,7 +380,8 @@ def make_site_app(spec: SiteSpec) -> Starlette:
                              "sign_offs": len(cycle.sign_requests(threads)),
                              "watcher_seen_at": cycle.read_heartbeat(heartbeat_path),
                              "watcher": cycle.watcher_status(cycle.read_heartbeat_info(heartbeat_path)),
-                             "can_steer": may_steer(request), **signed_in(request),
+                             "can_steer": may_steer(request) and not archived_on(),
+                             "archived": archived_on(), **signed_in(request),
                              "hub": spec.hub_menu(request.scope.get("kea_account")) if spec.hub_menu else None,
                              "server_version": __version__, "on_hub": spec.hub_menu is not None})
 
@@ -535,7 +575,8 @@ def make_site_app(spec: SiteSpec) -> Starlette:
         items.sort(key=lambda item: states.sort_key(item, info))
         account = request.scope.get("kea_account") or {}
         return JSONResponse({"threads": items, "you": reader_name(request), "tags": tags.site_vocabulary(site_dir),
-                             "can_write": account.get("role") != "auditor", "account": bool(account)})
+                             "can_write": account.get("role") != "auditor" and not archived_on(),
+                             "account": bool(account)})
 
     def tag_fields(body: dict, on_text: bool = False, new: bool = False) -> dict:
         """The tags of a request, checked against the site's tag list, and whether they are all mark tags. A new
@@ -743,10 +784,11 @@ def make_site_app(spec: SiteSpec) -> Starlette:
         Route("/api/attachments", upload, methods=["POST"]),
         Route("/api/attachments/{sha}", get_attachment, methods=["GET"]),
         Route("/api/attachments/{sha}/{name}", get_attachment, methods=["GET"]),
-        Mount("/", StaticFiles(directory=site_dir, html=True, check_dir=False)),
+        Mount("/", SiteFiles(directory=site_dir, html=True, check_dir=False, archived=archived_on)),
     ]
     return Starlette(routes=routes, middleware=[Middleware(PasswordGate, token=token, account=spec.account,
-                                                                  public=spec.public, sso_url=spec.sso_url)])
+                                                                  public=spec.public, sso_url=spec.sso_url,
+                                                                  archived=archived_on)])
 
 
 def service_name() -> str:

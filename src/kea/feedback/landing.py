@@ -139,8 +139,9 @@ def _published(row: dict) -> str:
 
 
 def _project_cell(row: dict) -> str:
+    archived = f" · archived on {_esc(row['archived'])}, read only" if row.get("archived") else ""
     return (f"<a href='{_esc(row['url'])}'>{_esc(row.get('title') or row['name'])}</a>"
-            f"<span class='sub'>{_esc(row['url'].split('://', 1)[-1].rstrip('/'))}</span>")
+            f"<span class='sub'>{_esc(row['url'].split('://', 1)[-1].rstrip('/'))}{archived}</span>")
 
 
 def public_table(rows: list[dict], note: str = "") -> str:
@@ -180,10 +181,34 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
     return _page(f"Help · {hub_title}", hub_title, domain, right, body)
 
 
+def _project_table(rows: list[dict]) -> str:
+    body = []
+    for row in rows:
+        if row.get("pending"):
+            role = ("<span class='pill pending'>pending approval</span><span class='sub'>you asked to open this "
+                    "project; the hub's administrator has not given you a role yet</span>")
+        else:
+            role = (f"<span class='role'>{_esc(accounts.role_label(row['role']))}</span>"
+                    f"<span class='sub'>{_esc(accounts.ROLE_TEXT.get(row['role'], ''))}</span>")
+        body.append(f"<tr><td>{_project_cell(row)}</td><td>{role}</td><td>{_access(row)}"
+                    + (f"<span class='sub date'>published <span class='nowrap'>{_esc(row['published'])}</span></span>"
+                       if row.get("published") else "<span class='sub date'>not published yet</span>") + "</td></tr>")
+    return ("<div class='scroll'><table><thead><tr><th>Project</th><th>Your role</th><th>Access</th></tr></thead>"
+            f"<tbody>{''.join(body)}</tbody></table></div>")
+
+
+def _kea2_table(rows: list[dict]) -> str:
+    body = "".join(f"<tr><td><a href='{_esc(row['url'])}'>{_esc(row['title'])}</a><span class='sub'>Kea2 · "
+                   f"{_esc(row['name'])}</span></td><td>{_esc(row['age'])}</td></tr>" for row in rows)
+    return ("<div class='scroll'><table><thead><tr><th>Project</th><th>Last snapshot</th></tr></thead>"
+            f"<tbody>{body}</tbody></table></div>")
+
+
 def reader_page(hub_title: str, domain: str, person: dict, rows: list[dict], public_rows: list[dict],
                 sign_out_url: str, kea2_rows: list[dict] | None = None, kea3_title: str = "") -> str:
-    """The apex for a signed-in reader. person: {orcid, name, status}. kea3_title: Kea3's name when the reader may
-    open its graph (/kea3)."""
+    """The front page for a signed-in reader, or /archive (Kea 1.56): Kea's research graph when the reader may open
+    it (kea3_title; the graph itself is then the front page), live projects, and the archive of earlier ones.
+    person: {orcid, name, status}."""
     orcid = person.get("orcid", "")
     name = person.get("name") or orcid
     status = person.get("status", "")
@@ -197,36 +222,28 @@ def reader_page(hub_title: str, domain: str, person: dict, rows: list[dict], pub
     elif status != "approved":
         parts.append("<p class='notice'>Your sign-in waits for approval by the hub's administrator. Once approved, "
                      "your projects appear here.</p>")
-    parts.append("<h2>Your projects</h2>")
-    if rows:
-        body = []
-        for row in rows:
-            if row.get("pending"):
-                role = ("<span class='pill pending'>pending approval</span><span class='sub'>you asked to open this "
-                        "project; the hub's administrator has not given you a role yet</span>")
-            else:
-                role = (f"<span class='role'>{_esc(accounts.role_label(row['role']))}</span>"
-                        f"<span class='sub'>{_esc(accounts.ROLE_TEXT.get(row['role'], ''))}</span>")
-            body.append(f"<tr><td>{_project_cell(row)}</td><td>{role}</td><td>{_access(row)}"
-                        + (f"<span class='sub date'>published <span class='nowrap'>{_esc(row['published'])}</span></span>"
-                           if row.get("published")
-                           else "<span class='sub date'>not published yet</span>") + "</td></tr>")
-        parts.append("<div class='scroll'><table><thead><tr><th>Project</th><th>Your role</th>"
-                     "<th>Access</th></tr></thead>"
-                     f"<tbody>{''.join(body)}</tbody></table></div>")
-    else:
-        parts.append("<p class='empty'>No project gives you a role yet.</p>")
     if kea3_title:
-        parts.append("<h2>Kea3</h2>")
-        parts.append(f"<div class='scroll'><table><tbody><tr><td><a href='/kea3'>{_esc(kea3_title)}</a><span class='sub'>"
-                     "the research graph you talk to by voice or chat; the page shows it to look at</span></td></tr>"
+        parts.append("<h2>Kea</h2>")
+        parts.append(f"<div class='scroll'><table><tbody><tr><td><a href='/'>{_esc(kea3_title)}</a><span class='sub'>"
+                     "the lab's research graph: its claims, their evidence and the story</span></td></tr>"
                      "</tbody></table></div>")
-    if kea2_rows:
-        parts.append("<h2>Kea2 projects</h2>")
-        body = "".join(f"<tr><td><a href='{_esc(row['url'])}'>{_esc(row['title'])}</a><span class='sub'>{_esc(row['name'])}"
-                       f" in {_esc(row['project'])}</span></td><td>{_esc(row['age'])}</td></tr>" for row in kea2_rows)
-        parts.append("<div class='scroll'><table><thead><tr><th>Project</th><th>Snapshot</th></tr></thead>"
-                     f"<tbody>{body}</tbody></table></div>")
+    live = [row for row in rows if not row.get("archived")]
+    archived = [row for row in rows if row.get("archived")]
+    archived_names = {row["name"] for row in archived}
+    if live or not rows:
+        parts.append("<h2>Your projects</h2>")
+        parts.append(_project_table(live) if live else "<p class='empty'>No project gives you a role yet.</p>")
+    old_kea2 = [row for row in kea2_rows or [] if row["project"] in archived_names]
+    live_kea2 = [row for row in kea2_rows or [] if row["project"] not in archived_names]
+    if live_kea2:
+        parts.append("<h2>Kea2 projects</h2>" + _kea2_table(live_kea2))
+    if archived or old_kea2:
+        parts.append("<h2>Archive</h2><p class='note' style='margin-bottom:8px'>Earlier projects, kept to read: their "
+                     "pages and comments stay; nothing can be added.</p>")
+        if archived:
+            parts.append(_project_table(archived))
+        if old_kea2:
+            parts.append(_kea2_table(old_kea2))
     if public_rows:
         parts.append("<h2>Other public projects</h2>")
         parts.append(public_table(public_rows, "<p class='note' style='margin-bottom:8px'>Readable without a role; "

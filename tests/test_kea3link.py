@@ -255,11 +255,13 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     """/kea3: signed in with the role kea3.yaml names gets the graph, fetched live, laid out in lanes; the front page
     links to it; below the role, nothing; not signed in, the sign-in (Kea 1.47)."""
     the_hub, apex = kea3_web(demo, monkeypatch, upstream, role="reviewer")
-    assert apex.get("/kea3").status_code == 404 and "Kea3" not in apex.get("/").text
+    front = apex.get("/")                                       # below the role: the front page, no graph
+    assert "Your projects" in front.text and "Lab graph" not in front.text and "id='kea3-data'" not in front.text
+    assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/"   # Kea 1.56: the graph is the front page
     assert hub.main(["--dir", str(the_hub.folder), "users", "approve", "0000-0002-1825-0097", "pi", "--project",
                      "demo"]) == 0
-    assert "href='/kea3'>Lab graph</a>" in apex.get("/").text
-    page = apex.get("/kea3")
+    assert "href='/'>Lab graph</a>" in apex.get("/archive").text
+    page = apex.get("/")
     assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
     text = page.text
     assert ">Trajectories 3</h1>" in text and "1 nodes and 1 links" in text
@@ -268,7 +270,7 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     assert "Needs a look · </span><span class='short'>⚑ </span>1" in text and "Conversations · 1" in text
     assert "id='k3-read' hidden" in text
     apex.cookies.clear()
-    assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/auth/login"
+    assert "id='kea3-data'" not in apex.get("/").text and "/auth/login" in apex.get("/").text   # signed out: the front page
 
 
 def test_a_rating_or_comment_from_the_graph_page_is_the_signed_in_persons(demo, monkeypatch, upstream):
@@ -321,7 +323,7 @@ def test_saved_conversations_and_their_check_are_on_the_hub(demo, monkeypatch, u
     page = apex.get("/kea3/chat/chat-1")
     assert page.status_code == 200 and "Two points are missing." in page.text
     assert "Missing from the graph · 1" in page.text and "no premise &lt;b&gt;" in page.text
-    assert "<a href='/kea3#Q1'>Q1</a>" in page.text and "<script>alert" not in page.text
+    assert "<a href='/#Q1'>Q1</a>" in page.text and "<script>alert" not in page.text
     assert apex.get("/kea3/chat/chat-2").status_code == 404
     assert apex.get("/kea3/chat/../graph.json").status_code == 404
     apex.cookies.clear()

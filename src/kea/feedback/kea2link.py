@@ -167,7 +167,7 @@ TOOLS = [
 WRITE_TOOLS = ("kea2_readback", "kea2_go", "kea2_agree", "kea2_comment", "kea2_flag", "kea2_reconfirm", "kea2_run",
                "kea2_seen")
 INSTRUCTIONS = (
-    " Kea2 projects (kea2_* tools) are ideas, hypotheses with rivals, tests, results and interpretations; nodes are "
+    " Kea2 projects (kea2_* tools; archived ones read only) are ideas, hypotheses with rivals, tests, results and interpretations; nodes are "
     "named H1, T2, R3, I1. Go on a test is the person's: read the test back with kea2_readback, unchanged and in "
     "full, hear go, then kea2_go with the read-back's hash and their words. Agreed and reconfirm likewise only on "
     "their word. Actions are applied where the data is within about a minute; kea2_overview reports their outcome.")
@@ -234,6 +234,8 @@ def queue_as(hub, project: str, name: str, author: str, author_id: str, kind: st
     """Append one action for Kea2 to apply as this person's; returns its id."""
     if kind not in ACTION_TYPES:
         raise Refusal(f"unknown action {kind}")
+    if archived_on := hub.archived_on(project):
+        raise Refusal(f"{name} is archived (since {archived_on}): it can be read, not changed")
     path = folder(hub, project, name) / "actions.jsonl"
     with _lock:
         count = len(_lines(path))
@@ -396,6 +398,10 @@ def project_lines(server) -> list[str]:
     for project in server.projects():
         for name in names(server.hub, project):
             state = read_state(server.hub, project, name)
+            if archived_on := server.hub.archived_on(project):
+                lines.append(f"{name}: Kea2 project, {state.get('title') or name}, archived on {archived_on} (read "
+                             f"only: overview, get_page, search with project {name})")
+                continue
             lines.append(f"{name}: Kea2 project, {state.get('title') or name} ({_age(state)}); use overview, get_page "
                          f"(a test gives its read-back), search, comment and sign_page (Go on a test, Agreed on "
                          f"anything else) with project {name}")

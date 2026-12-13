@@ -54,7 +54,8 @@ STATUS_TOOL = {"name": PREFIX + "status", "description": "Kea3 (the lab's resear
                "but cannot be reached now; this says why.", "inputSchema": {"type": "object", "properties": {}}}
 
 INSTRUCTIONS = (
-    " Kea3 (kea3_* tools, where this link offers them) is the lab's research graph: questions, hypotheses, premises, "
+    " Kea's research graph (the kea3_* tools, where this link offers them; the old name stays so that chats keep "
+    "their tools; call it Kea, not Kea3) is where the lab works: questions, hypotheses, premises, "
     "caveats, decisions, surveys, probes (exploratory analyses), tests (formal, planned ones) and results. Call kea3_brief first: it gives the level to write at and the "
     "working rules. Talk about the science and keep the graph in the background. Kea3 has no sign-offs; a person's "
     "own statements (a premise they know, a decision they make) are added with their words as quote, and you never "

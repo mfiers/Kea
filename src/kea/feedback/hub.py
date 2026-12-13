@@ -266,6 +266,20 @@ class Hub:
     def is_public(self, name: str) -> bool:
         return bool((self.config(name) or {}).get("public"))
 
+    def set_archived(self, name: str, archived: bool) -> None:
+        """An archived project is kept to read (Kea 1.56): its last published site, comments and page versions stay;
+        nothing can be added, signed, harvested or published."""
+        config = self.config(name) or sys.exit(f"no project {name!r}")
+        if archived:
+            config.setdefault("archived", agent.now_iso()[:10])
+        else:
+            config.pop("archived", None)
+        self.write_config(name, config)
+
+    def archived_on(self, name: str) -> str:
+        """The date the project was archived, or '' when it is not."""
+        return str((self.config(name) or {}).get("archived") or "")
+
     def rotate_key(self, name: str) -> str:
         config = self.config(name) or sys.exit(f"no project {name!r}")
         key = "kea_" + secrets.token_urlsafe(32)
@@ -564,7 +578,8 @@ class HubApp:
             hub_menu=lambda account: self.hub_menu(name, account),
             attachments_dir=feedback / "attachments",
             max_attachment_mb=float(hub.settings().get("max_attachment_mb") or store.DEFAULT_ATTACHMENT_MB),
-            states_context=lambda: hub.meta(name).get("states") or {"labels": {}, "items": {}})
+            states_context=lambda: hub.meta(name).get("states") or {"labels": {}, "items": {}},
+            archived=lambda: hub.archived_on(name))
         app = server.make_site_app(spec)
         self.sites[name] = (stamp, app)
         return app
@@ -629,7 +644,13 @@ class HubApp:
             await response(scope, receive, send)
             return
         if path == "/":
+            await (await self.home(Request(scope, receive)))(scope, receive, send)
+            return
+        if path == "/archive":
             await self.landing(Request(scope, receive))(scope, receive, send)
+            return
+        if path in ("/kea3", "/kea3/"):            # the lab's graph is the front page since Kea 1.56
+            await RedirectResponse("/", status_code=302)(scope, receive, send)
             return
         if kea2_match := re.match(r"^/kea2/([^/]+)/([^/]+)(?:/(act))?/?$", path):
             response = await self.kea2_page(Request(scope, receive), kea2_match.group(1), kea2_match.group(2),
@@ -656,7 +677,7 @@ class HubApp:
             response = await self.kea3_file(Request(scope, receive), file_match.group(1))
             await response(scope, receive, send)
             return
-        if path in ("/kea3", "/kea3/", "/kea3/react", "/kea3/chats") or re.match(r"^/kea3/chat/chat-\d{1,9}$", path):
+        if path in ("/kea3/react", "/kea3/chats") or re.match(r"^/kea3/chat/chat-\d{1,9}$", path):
             response = await self.kea3_page(Request(scope, receive), path.rstrip("/"))
             await response(scope, receive, send)
             return
@@ -788,7 +809,7 @@ class HubApp:
         config = self.hub.config(name) or {}
         return {"name": name, "title": config.get("title") or name, "url": self.hub.site_url(name) + "/",
                 "public": bool(config.get("public")), "published": self.hub.published_on(name), "role": role,
-                "pending": pending}
+                "pending": pending, "archived": str(config.get("archived") or "")}
 
     def hub_menu(self, current: str, account: dict | None) -> dict:
         """For the name menu on a project site: the hub's front page and the reader's other projects (an ORCID
@@ -802,6 +823,14 @@ class HubApp:
                 row = self.project_row(name, role)
                 projects.append({"title": row["title"], "url": row["url"], "role": accounts.role_label(role) if role else ""})
         return {"home": self.apex_url().rstrip("/") + "/", "projects": projects}
+
+    async def home(self, request: Request) -> Response:
+        """https://<domain>/: the lab's graph (its claims) for a signed-in account that may open it; for anyone else
+        the front page (Kea 1.56)."""
+        session = self.apex_session(request) if accounts.orcid_settings() else None
+        if session and self.kea3_settings_for(str(session["orcid"])):
+            return await self.kea3_page(request, "/kea3")
+        return self.landing(request)
 
     def landing(self, request: Request) -> HTMLResponse:
         """https://<domain>/: the reader's projects when signed in on the hub, else the page for visitors."""
@@ -830,7 +859,7 @@ class HubApp:
         person = {"orcid": orcid, "name": user.get("name", ""), "status": user.get("status", "")}
         kea2_rows = kea2link.rows_for(self.hub, [row["name"] for row in rows if not row.get("pending")])
         config = self.kea3_settings_for(orcid)
-        kea3_title = str(config.get("title") or "Kea3") if config else ""
+        kea3_title = str(config.get("title") or "Kea") if config else ""
         return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout", kea2_rows, kea3_title),
                             headers=headers)
 
@@ -899,7 +928,7 @@ class HubApp:
         orcid = str(session["orcid"])
         config = self.kea3_settings_for(orcid)
         if not config:
-            return PlainTextResponse("no Kea3 here", status_code=404)
+            return PlainTextResponse("not found", status_code=404)
         user = self.accounts.users().get(orcid) or {}
         return orcid, str(user.get("name") or ""), config
 
@@ -910,7 +939,7 @@ class HubApp:
             return PlainTextResponse("send the file with PUT (curl -T FILE URL)\n", status_code=405)
         config = kea3link.settings(self.hub)
         if not config:
-            return PlainTextResponse("no Kea3 here\n", status_code=404)
+            return PlainTextResponse("not found\n", status_code=404)
         chunks, total = [], 0
         async for chunk in request.stream():
             total += len(chunk)
@@ -956,7 +985,7 @@ class HubApp:
         orcid, account_name, config = who
         if path == "/kea3/react":
             if request.method != "POST":
-                return RedirectResponse("/kea3", status_code=303)
+                return RedirectResponse("/", status_code=303)
             try:
                 form = await request.json()
             except ValueError:
@@ -1190,6 +1219,8 @@ class HubApp:
                     "lease": self.hub.lease(name)})
             if action.startswith("attachments/") and method == "GET":
                 return attachments.download(feedback / "attachments", action[len("attachments/"):])
+            if method != "GET" and action not in ("lease", "lease/release") and (archived := self.hub.archived_on(name)):
+                return JSONResponse({"error": server.archived_words(archived)}, status_code=403)
             if action.startswith("kea2/"):            # a Kea2 project's snapshot and action queue; no lease (1.43)
                 body = await request.json() if method == "POST" else None
                 return JSONResponse(kea2link.agent_call(self.hub, name, action[len("kea2/"):], method, body,
@@ -1372,6 +1403,10 @@ def main(argv: list[str] | None = None) -> int:
     public = sub.add_parser("public", help="make a project's pages readable without a login (on) or not (off)")
     public.add_argument("name")
     public.add_argument("switch", nargs="?", choices=["on", "off"])
+    archive = sub.add_parser("archive", help="keep a project to read only: its site, comments and versions stay; "
+                             "nothing can be added, signed, harvested or published (--undo opens it again)")
+    archive.add_argument("name")
+    archive.add_argument("--undo", action="store_true")
     rotate = sub.add_parser("rotate-key")
     rotate.add_argument("name")
     remove = sub.add_parser("remove")
@@ -1516,6 +1551,14 @@ def main(argv: list[str] | None = None) -> int:
         state = "public: anyone can read the pages; comments, the review cycle and data files need a sign-in" \
             if hub.is_public(args.name) else "not public: every page needs a sign-in"
         print(f"{args.name} ({hub.site_url(args.name)}/): {state}")
+        return 0
+    if args.command == "archive":
+        if hub.config(args.name) is None:
+            parser.error(f"no project {args.name!r}")
+        hub.set_archived(args.name, not args.undo)
+        archived_on = hub.archived_on(args.name)
+        print(f"{args.name} ({hub.site_url(args.name)}/): " + (f"archived on {archived_on}: read only" if archived_on
+                                                                else "open: not archived"))
         return 0
     if args.command == "rotate-key":
         print(f"new project key (KEA_REMOTE_KEY in the project's .env; shown once):\n  {hub.rotate_key(args.name)}")

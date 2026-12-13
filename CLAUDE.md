@@ -52,6 +52,11 @@
 - Do not hard-wrap Markdown in `doc/`: one line per paragraph and per list item (readers edit pages in the site's editor, where wrapped lines look broken).
 <!-- kea:end -->
 
+## Archived sites (since 1.56.0, 2026-12-13)
+
+- Kea3 is now simply Kea. Its graph is keahub.eu's front page. On the hub and in what readers see, say "Kea", not "Kea3". The `kea3_*` MCP tool names and the kea3 repository keep their names; a phone chat keeps its first tool list.
+- The Kea 1 sites on keahub (kea, s100, blood2brain, trajectories) and the Kea2 snapshot are archived (`kea hub archive <name>`): read only, kept at their addresses, never upgraded or rebuilt. The rules above about `kea publish`, harvests and cycles no longer apply to this project. The hub refuses them. `make site` still builds locally. The change entries in `doc/_changes/` and the git tags are the release record.
+
 ## Kea's own version numbers
 
 - The page scripts (`src/kea/feedback/static/`) are copied into every built site and published with it; the hub's own Kea only serves the API (`src/kea/feedback/server.py`, `hub.py`, `store.py`, `cycle.py`, the publish format, `/api/status` fields).
