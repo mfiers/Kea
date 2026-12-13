@@ -170,8 +170,8 @@ background:#fff;color:#1f5fa8;border:1px solid #b9c9e2;z-index:3}
 .k3 .facts{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin-bottom:16px;
 font-size:13.5px;line-height:1.45}
 .k3 .facts:empty{display:none}
-.k3 .facts .what{margin:0 0 4px}.k3 .facts .what a{color:#1f5fa8;font-size:12.5px;white-space:nowrap}
 .k3 .facts h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:12px 0 3px}
+.k3 .facts h3:first-child{margin-top:2px}
 .k3 .facts h3 .count{text-transform:none;letter-spacing:0;margin-left:5px}
 .k3 .facts .gw{color:var(--muted);font-size:12.5px;margin:6px 0 0}
 .k3 .facts .lk{display:flex;gap:6px;align-items:baseline;padding:3px 5px;margin:0 -5px;border-radius:5px;color:inherit;
@@ -189,8 +189,6 @@ font-size:13px;font-variant-numeric:tabular-nums}
 .k3 .facts a.idc.l-apriori{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #1d2330}
 .k3 .facts a.idc.l-posthoc{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #d08a2e}
 .k3 .facts details summary{cursor:pointer;color:var(--muted);font-size:12.5px;margin-top:6px}
-.k3 .facts .hint2{color:var(--muted);font-size:12.5px;margin:0 0 3px}
-.k3 .what-top{display:none}
 /* the contents of a node: a column on the left on wide screens, else a list under the Contents button */
 .k3 .toc{display:none;font-size:13.5px;line-height:1.35}
 .k3 .toc.open{display:block;position:fixed;left:18px;width:300px;max-height:65vh;overflow:auto;z-index:16;background:#fff;
@@ -287,11 +285,9 @@ font-size:15px}
 .k3 .notes{display:none}
 .k3 .card{position:static;margin:8px 0 12px;font-size:14px}
 .k3 .side{margin-top:14px}
-.k3 .what-top{display:block;color:#4a5160;font-size:14.5px;margin:8px 0 4px}
 .k3 .toc.open{left:10px;right:10px;width:auto}
 .k3 .toc button{min-height:42px}
 .k3 .tocbtn kbd{display:none}
-.k3 .facts .what{display:none}
 .k3 .facts .lk{min-height:40px;align-items:center}
 .k3 .facts a.idc{min-width:44px;min-height:40px;line-height:36px;text-align:center}
 .k3 button.linkish{min-height:40px;font-size:14px}
@@ -448,10 +444,8 @@ SCRIPT = r"""
   const kc = n => 'k-' + (n.entity ? 'entity' : n.kind);
   const kindTip = n => { const k = KINDS[n.kind]; if (n.entity || !k) return n.kind;
     return `${k.letter} = ${n.kind}: ${k.meaning}`; };
-  const an = word => /^[aeiou]/i.test(word) ? 'an' : 'a';
-  const kindLine = n => { const k = KINDS[n.kind];
-    if (n.entity) return `<span class="sid ${kc(n)}">${esc(n.id)}</span> is ${an(n.kind)} <b>${esc(n.kind)}</b>: data, a gene, a cell type or another entity the work names.`;
-    return `<span class="sid ${kc(n)}">${esc(n.id)}</span> is ${an(n.kind)} <b>${esc(n.kind)}</b>${k ? ` (ids starting with ${esc(k.letter)}). ${esc(k.meaning)}` : '.'}`; };
+  /* the node's name: "Objection X7", its meaning on hover */
+  const kindName = n => n.kind.charAt(0).toUpperCase() + n.kind.slice(1) + ' ' + n.id;
   const label = n => {
     const p = people(n), notes = notesOf(n).filter(c => !c.handled).length;
     return (p.rejects ? '⊘ ' : '') + (STAND[n.standing] || '') + n.id + (n.kind === 'result' ? LABEL_MARK[n.label] || '' : '') + '  ' + cut(n.title, 64)
@@ -641,8 +635,7 @@ SCRIPT = r"""
     const open = list.filter(x => byId[x].status === 'open').sort((a, b) => major(b) - major(a) || natural(a, b));
     const done = list.filter(x => byId[x].status !== 'open').sort(natural), heavy = open.filter(major).length, SHOWN = Math.max(2, heavy);
     const row = x => linkRow(x, major(x) && byId[x].status === 'open' ? '<span class="sev">major</span>' : byId[x].status !== 'open' ? `<span class="done">${esc(OBJECTION_STATE[byId[x].status] || byId[x].status)}</span>` : '');
-    return `<h3>Objections<span class="count${heavy ? ' warn' : ''}">${open.length ? open.length + ' open' + (heavy ? ', ' + heavy + ' major' : '') : 'all handled'}</span></h3>`
-      + (n.kind === 'probe' && open.length ? '<p class="hint2">A light review: only a major objection is raised before the run; the rest are taken into account during or after it.</p>' : '')
+    return `<h3${n.kind === 'probe' ? ' title="A light review: only a major objection is raised before the run; the rest are taken into account during or after it."' : ''}>Objections<span class="count${heavy ? ' warn' : ''}">${open.length ? open.length + ' open' + (heavy ? ', ' + heavy + ' major' : '') : 'all handled'}</span></h3>`
       + open.slice(0, SHOWN).map(row).join('')
       + (open.length > SHOWN ? `<details><summary>${open.length - SHOWN} more open</summary>${open.slice(SHOWN).map(row).join('')}</details>` : '')
       + (done.length ? `<details><summary>${done.length} handled</summary>${done.map(row).join('')}</details>` : '');
@@ -650,8 +643,7 @@ SCRIPT = r"""
   function factsHtml(n, links) {
     const groups = [];
     links.forEach(l => { let g = groups.find(x => x.word === l.word); if (!g) groups.push(g = {word: l.word, ids: []}); if (!g.ids.includes(l.id)) g.ids.push(l.id); });
-    return `<p class="what">${kindLine(n)} <a href="/kea3/help#letters">All the letters</a></p>`
-      + (groups.length ? '<h3>Connections</h3>' + groups.map(g => `<div class="gw">${esc(g.word)}</div>`
+    return (groups.length ? '<h3>Connections</h3>' + groups.map(g => `<div class="gw">${esc(g.word)}</div>`
           + (g.ids.length <= 2 ? g.ids.map(id => linkRow(id)).join('') : `<div class="ids">${g.ids.map(idChip).join('')}</div>`)).join('') : '')
       + objectionsHtml(n);
   }
@@ -680,10 +672,12 @@ SCRIPT = r"""
     facts.innerHTML = factsHtml(n, takeSections());
     article.insertAdjacentHTML('beforeend', filesHtml(n));
     blocks = Array.from(article.querySelectorAll(':scope > h2, :scope > h3, :scope > p, :scope > blockquote, :scope > table, :scope > pre, :scope > ul > li, :scope > ol > li'));
-    if (blocks[0]) { blocks[0].insertAdjacentHTML('afterend', `<p class="what-top">${kindLine(n)}</p>`);
-      const first = blocks[0].firstChild, lead = n.id + ' · ';
+    const statusLine = blocks.find(b => b.tagName === 'P' && headOf(b).toLowerCase() === n.kind);   // "**Result** · open": the badge says the kind
+    if (statusLine && statusLine.firstChild.nextSibling && /^\s*·\s*/.test(statusLine.firstChild.nextSibling.data || '')) {
+      statusLine.firstChild.remove(); statusLine.firstChild.data = statusLine.firstChild.data.replace(/^\s*·\s*/, ''); }
+    if (blocks[0]) { const first = blocks[0].firstChild, lead = n.id + ' · ';
       if (first && first.nodeType === 3 && first.data.startsWith(lead)) { first.data = first.data.slice(lead.length);
-        blocks[0].insertAdjacentHTML('afterbegin', `<span class="sid ${kc(n)}" title="${esc(kindTip(n))}">${esc(n.id)}</span> `); } }
+        blocks[0].insertAdjacentHTML('afterbegin', `<span class="sid ${kc(n)}" title="${esc(kindTip(n))}">${esc(kindName(n))}</span> `); } }
     blocks.forEach((b, i) => { b.classList.add('blk'); b.dataset.b = i; b.tabIndex = -1; });
     if (fresh) { at = -1; scroller.scrollTop = 0; }
     placeNotes();
@@ -1216,7 +1210,7 @@ SCRIPT = r"""
     const n = byId[id], path = trailOf(id);
     const steps = path.slice(0, -1).map(step => `<button type="button" data-go="${esc(step)}" title="${esc(byId[step].title)} (u goes up)">${esc(step)}</button><span>›</span>`).join('');
     const tag = n.kind === 'hypothesis' || n.kind === 'premise' || n.kind === 'result' || isAction(n.kind);
-    return `<span class="trail">${steps}<span class="here sid ${kc(n)}" title="${esc(kindTip(n))}">${esc(n.id)}</span>${tag ? chip(n) : ''}<span title="${esc(kindTip(n))}">${esc(n.kind)}</span></span>`;
+    return `<span class="trail">${steps}<span class="here sid ${kc(n)}" title="${esc(kindTip(n))}">${esc(n.id)}</span>${tag ? chip(n) : ''}</span>`;
   }
   function up(to) {
     const key = keyFor(reading || selected), path = trailOf(reading || selected), target = to || path[path.length - 2];
@@ -1634,8 +1628,8 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "<h2>Reading a node</h2>"
         "<p>Click a line or a node (or select it with the arrow keys and press Enter) to read it: Kea3's text on the "
         "left, in large type. The text says what the node says, where it stands, what a probe or test still needs "
-        "before its result can count as fixed in advance, and the numbers recorded. On the right: what kind of node it "
-        "is, its <b>connections</b> (what it tests, what tests it, what it uses, its results) and the review's "
+        "before its result can count as fixed in advance, and the numbers recorded. The title starts with the kind and "
+        "the id (<i>Objection X7</i>; the kind's meaning on hover). On the right: its <b>connections</b> (what it tests, what tests it, what it uses, its results) and the review's "
         "<b>objections</b>, the open and major ones first; click one to read it (or press <kbd>i</kbd> and move with "
         "Tab). Under those, the notes people left, each beside the passage it is about. On a phone the notes sit under "
         "their passage and the connections and objections follow the text. The bar on top shows the trail, such as "

@@ -400,8 +400,8 @@ def test_the_reading_view_says_what_a_node_is_and_puts_its_links_beside_the_text
     page = apex.get("/kea3").text
     conf = json.loads(page.split("id='kea3-conf'>", 1)[1].split("</script>", 1)[0])
     assert conf["kinds"]["term"]["letter"] == "W" and conf["kinds"]["probe"]["letter"] == "E"
-    for fragment in ("id='k3-facts'", "function takeSections()", "function objectionsHtml(n)", "kindLine(n)",
-                     "data-reply=", "reply_to: replyTo || null", "case 'C':", "case 'i':", "/kea3/help#letters"):
+    for fragment in ("id='k3-facts'", "function takeSections()", "function objectionsHtml(n)", "kindName(n)",
+                     "data-reply=", "reply_to: replyTo || null", "case 'C':", "case 'i':"):
         assert fragment in page, fragment
     for fragment in ("id='k3-toc'", "id='k3-toc-button'", "function buildToc()", "case 't':", ".k3 .k-hypothesis{--k:#a23c9e}",
                      ".k3 .k-test{--k:", "sid ${kc(n)}"):
