@@ -264,10 +264,9 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     text = page.text
     assert ">Trajectories 3</h1>" in text and "1 nodes and 1 links" in text
     assert "</script><b>" not in text.split("id='kea3-data'>", 1)[1].split("</script>", 1)[0]   # data cannot end the script
-    assert "<td class='why'>open objections: X1</td>" in text and "/kea3/cytoscape.min.js" in text
+    assert "<td class='why'>open objections: X1</td>" in text and "cytoscape" not in text
     assert "Needs a look · </span><span class='short'>⚑ </span>1" in text and "Conversations · 1" in text
     assert "id='k3-read' hidden" in text
-    assert apex.get("/kea3/cytoscape.min.js").headers["content-type"].startswith("text/javascript")
     apex.cookies.clear()
     assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/auth/login"
 
@@ -375,7 +374,6 @@ def test_the_graph_page_works_from_the_keyboard_and_has_help(demo, monkeypatch, 
     assert help_page.status_code == 200 and "Rating a node" in help_page.text and "<kbd>r</kbd>" in help_page.text
     assert "<h2>Notes</h2>" in help_page.text and "<h2>Conversations</h2>" in help_page.text
     assert "A <b>probe</b> is a careful but exploratory analysis" in help_page.text      # Kea 1.51: probe and test
-    assert "Tests, probes and surveys" in help_page.text
 
 
 def test_the_page_opens_on_the_story_with_what_most_rests_on_first(demo, monkeypatch, upstream):
@@ -384,8 +382,8 @@ def test_the_page_opens_on_the_story_with_what_most_rests_on_first(demo, monkeyp
     reliance and plan fields Kea3 0.6.1 adds, and still works without them."""
     _, apex = kea3_web(demo, monkeypatch, upstream)
     page = apex.get("/kea3").text
-    for fragment in ("id='k3-tree' role='tree'", "data-view='story' aria-selected='true'", "data-view='graph'",
-                     "id='k3-stage' hidden", "<p class='lede'>1 question.</p>", "function storyKey(ev)", "case 'x':",
+    for fragment in ("id='k3-tree' role='tree'", "data-view='story' aria-selected='false'",
+                     "id='k3-story' role='region' aria-label='The story' hidden", "<p class='lede'>1 question.</p>", "function storyKey(ev)", "case 'x':",
                      "case 'v':", "case 'u':", "n.relied_on_by || 0", "n.criteria", "without it, ",
                      "Most relied on", "role=\"treeitem\"", "aria-expanded"):
         assert fragment in page, fragment
@@ -483,3 +481,20 @@ def test_a_file_goes_up_by_the_upload_link_and_is_shown_to_those_with_the_role(d
     other = apex.get("/kea3/file/A2")
     assert other.headers["content-type"] == "application/octet-stream" and other.headers["content-disposition"].startswith("attachment")
     assert apex.get("/kea3/file/A9").status_code == 404
+
+
+def test_the_page_opens_on_the_claims_and_each_claim_opens_on_its_evidence(demo, monkeypatch, upstream):
+    """Kea 1.55: no graph; the page opens on the claims (hypotheses, rivals together, a mark per test, probe or
+    survey and its verdict, open objections by theme) and a claim opens on its evidence trail (#evidence/H1)."""
+    _, apex = kea3_web(demo, monkeypatch, upstream)
+    page = apex.get("/kea3").text
+    for fragment in ("data-view='claims' aria-selected='true'", "id='k3-board' role='list'", "id='k3-themes'",
+                     "id='k3-evidence' role='region'", "id='k3-trail'", "function renderBoard(", "function openEvidence(",
+                     "function boardKey(ev)", "function evidenceKey(ev)", "'#evidence/'", "n.theme", "n.class",
+                     "for Claude to fix", "rival of "):
+        assert fragment in page, fragment
+    for gone in ("cytoscape", "k3-stage", "data-view='graph'"):
+        assert gone not in page, gone
+    assert apex.get("/kea3/cytoscape.min.js").status_code == 404
+    help_page = apex.get("/kea3/help").text
+    assert "<h2>Claims</h2>" in help_page and "<h2>The graph</h2>" not in help_page

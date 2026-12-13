@@ -95,7 +95,6 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainT
 from kea.feedback import accounts, agent, attachments, cycle, kea2link, kea2web, kea3link, kea3web, landing, mcp, server, store
 
 LOGO_FILE = Path(__file__).resolve().parent.parent / "docsite" / "static" / "kea-head-128.png"
-CYTOSCAPE_FILE = LOGO_FILE.parent / "cytoscape.min.js"
 MARKED_FILE = Path(__file__).resolve().parent / "static" / "marked-12.0.2.min.js"
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -660,10 +659,6 @@ class HubApp:
         if path in ("/kea3", "/kea3/", "/kea3/react", "/kea3/chats") or re.match(r"^/kea3/chat/chat-\d{1,9}$", path):
             response = await self.kea3_page(Request(scope, receive), path.rstrip("/"))
             await response(scope, receive, send)
-            return
-        if path == "/kea3/cytoscape.min.js":
-            await FileResponse(CYTOSCAPE_FILE, media_type="text/javascript",
-                               headers={"Cache-Control": "public, max-age=86400"})(scope, receive, send)
             return
         if path == "/help":
             settings = self.hub.settings()
