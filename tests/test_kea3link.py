@@ -342,6 +342,24 @@ def test_saving_a_conversation_through_the_link_is_the_link_persons(tmp_path, up
     assert "kea3_save_conversation" not in names(client, reader)
 
 
+def test_a_note_can_answer_a_note(demo, monkeypatch, upstream):
+    """Kea 1.53: a reply names the comment or reject it answers (Kea3 0.6.2); only a note can answer, and the page says
+    the reply went with the note."""
+    _, apex = kea3_web(demo, monkeypatch, upstream)
+    page = apex.get("/kea3").text
+    token = json.loads(page.split("id='kea3-conf'>", 1)[1].split("</script>", 1)[0])["token"]
+    answer = apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "comment", "text": "Agreed",
+                                            "reply_to": 7}).json()
+    assert answer["ok"] and "Reply sent" in answer["text"]
+    assert FakeKea3.received[-1]["arguments"]["reply_to"] == 7
+    apex.post("/kea3/react", json={"token": token, "node": "Q1", "kind": "comment", "text": "New", "reply_to": None})
+    assert "reply_to" not in FakeKea3.received[-1]["arguments"]
+    for bad in ({"kind": "support", "level": 3, "reply_to": 7}, {"kind": "comment", "text": "x", "reply_to": "seven"},
+                {"kind": "comment", "text": "x", "reply_to": -2}):
+        refused = apex.post("/kea3/react", json={"token": token, "node": "Q1", **bad}).json()
+        assert not refused["ok"] and refused["text"].startswith("Not sent:"), bad
+
+
 def test_the_graph_page_works_from_the_keyboard_and_has_help(demo, monkeypatch, upstream):
     """Keys like Kea 1's graph (arrows, Space, /, ?, f) plus 1-5, r and c for ratings; the help overlay and the help
     page list them; node texts are rendered from Markdown with the hub's own copy of marked (Kea 1.48)."""
@@ -373,6 +391,21 @@ def test_the_page_opens_on_the_story_with_what_most_rests_on_first(demo, monkeyp
         assert fragment in page, fragment
     help_page = apex.get("/kea3/help").text
     assert "<h2>The story</h2>" in help_page and "<b>Most relied on</b>" in help_page and "<kbd>u</kbd>" in help_page
+
+
+def test_the_reading_view_says_what_a_node_is_and_puts_its_links_beside_the_text(demo, monkeypatch, upstream):
+    """Kea 1.53: W1 is a term (the letters come with the page and from Kea3 0.6.2); connections and objections leave
+    the text for a column beside it; replies sit with the note they answer; C replies, i goes to the links."""
+    _, apex = kea3_web(demo, monkeypatch, upstream)
+    page = apex.get("/kea3").text
+    conf = json.loads(page.split("id='kea3-conf'>", 1)[1].split("</script>", 1)[0])
+    assert conf["kinds"]["term"]["letter"] == "W" and conf["kinds"]["probe"]["letter"] == "E"
+    for fragment in ("id='k3-facts'", "function takeSections()", "function objectionsHtml(n)", "kindLine(n)",
+                     "data-reply=", "reply_to: replyTo || null", "case 'C':", "case 'i':", "/kea3/help#letters"):
+        assert fragment in page, fragment
+    help_page = apex.get("/kea3/help").text
+    assert "<h2 id='letters'>What the letters mean</h2>" in help_page
+    assert "<tr><td><b>W</b></td><td>term</td>" in help_page and "<b>Reply</b> under a" in help_page
 
 
 def test_the_story_line_counts_kinds_and_labels():

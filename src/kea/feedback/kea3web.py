@@ -164,7 +164,35 @@ line-height:1.65;color:#1d2330}
 .k3 .md mark{background:#ffe08a;padding:0 1px;border-radius:2px}
 .k3 .addnote{position:absolute;width:30px;height:30px;padding:0;border-radius:15px;font-size:17px;line-height:1;
 background:#fff;color:#1f5fa8;border:1px solid #b9c9e2;z-index:3}
+.k3 .side{position:relative;min-width:0}
 .k3 .notes{position:relative;min-height:10px}
+/* beside the text: what the node is, its connections and its objections */
+.k3 .facts{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin-bottom:16px;
+font-size:13.5px;line-height:1.45}
+.k3 .facts:empty{display:none}
+.k3 .facts .what{margin:0 0 4px}.k3 .facts .what a{color:#1f5fa8;font-size:12.5px;white-space:nowrap}
+.k3 .facts h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:12px 0 3px}
+.k3 .facts h3 .count{text-transform:none;letter-spacing:0;margin-left:5px}
+.k3 .facts .gw{color:var(--muted);font-size:12.5px;margin:6px 0 0}
+.k3 .facts .lk{display:flex;gap:6px;align-items:baseline;padding:3px 5px;margin:0 -5px;border-radius:5px;color:inherit;
+text-decoration:none;min-width:0}
+.k3 .facts .lk:hover,.k3 .facts .lk:focus{background:#eef3fb;outline:none}
+.k3 .facts .lk:focus-visible{box-shadow:0 0 0 2px #1f5fa8}
+.k3 .facts .lk .sid,.k3 .facts .lk .chip,.k3 .facts .lk .sev{flex:none}
+.k3 .facts .lk .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.k3 .facts .sev{font-size:11.5px;font-weight:600;color:#b3261e}.k3 .facts .done{font-size:11.5px;color:var(--muted)}
+.k3 .facts .ids{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0}
+.k3 .facts a.idc{display:inline-block;margin:0;padding:1px 7px;border:1px solid #c9ced8;border-radius:4px;font-weight:700;
+font-size:13px;font-variant-numeric:tabular-nums}
+.k3 .facts a.idc.k-test{border:2px solid #1f5fa8}.k3 .facts a.idc.k-probe{border:1.5px dashed #2e8b57}
+.k3 .facts a.idc.k-survey{border:1.5px dotted #6b7280}.k3 .facts a.idc.l-apriori{background:#eef2f8;border-color:#1d2330}
+.k3 .facts a.idc.l-posthoc{border-color:#d08a2e}
+.k3 .facts details summary{cursor:pointer;color:var(--muted);font-size:12.5px;margin-top:6px}
+.k3 .facts .hint2{color:var(--muted);font-size:12.5px;margin:0 0 3px}
+.k3 .what-top{display:none}
+.k3 .card .reply{border-top:1px solid var(--line);margin-top:7px;padding:6px 0 0 9px}
+.k3 .card .acts{margin-top:4px}
+.k3 button.linkish{background:none;border:none;padding:2px 0;color:#1f5fa8;font-size:13px;cursor:pointer;text-decoration:underline}
 .k3 .card{position:absolute;left:0;right:0;background:#fff;border:1px solid var(--line);border-left:4px solid #e3b341;
 border-radius:8px;padding:8px 11px;font-size:14px;line-height:1.45;box-shadow:0 1px 3px rgba(20,24,33,.06);cursor:pointer}
 .k3 .card.reject{border-left-color:#b3261e}
@@ -239,6 +267,12 @@ font-size:15px}
 .k3 .page,.k3 .chat{grid-template-columns:minmax(0,1fr)}
 .k3 .notes{display:none}
 .k3 .card{position:static;margin:8px 0 12px;font-size:14px}
+.k3 .side{margin-top:14px}
+.k3 .what-top{display:block;color:#4a5160;font-size:14.5px;margin:8px 0 4px}
+.k3 .facts .what{display:none}
+.k3 .facts .lk{min-height:40px;align-items:center}
+.k3 .facts a.idc{min-width:44px;min-height:40px;line-height:36px;text-align:center}
+.k3 button.linkish{min-height:40px;font-size:14px}
 .k3 .md{padding:6px 16px 16px;font-size:16px}.k3 .md h2{font-size:20px}
 .k3 .scroll{padding:12px 8px 80px}
 .k3 .addnote{display:none}
@@ -278,6 +312,8 @@ KEYS = [
                       ("v", "back to the story")]),
     ("Reading a node", [("j k or ↓ ↑", "the next or previous passage"),
                         ("c", "a note on the passage (or on the words you selected); on the title: on the whole node"),
+                        ("C", "reply to the last note on the passage (Shift+c)"),
+                        ("i", "to the connections and objections beside the text; Tab moves through them"),
                         ("u", "up the trail: from a result to its probe or test, from there to the hypothesis"),
                         ("← → n p", "to a linked node, or the next that needs a look, as in the graph"),
                         ("Esc", "back to the graph (or close the note you are writing)")]),
@@ -288,8 +324,35 @@ KEYS = [
 ]
 
 
-def sent_text(kind: str, node: str, level, anchored: bool = False) -> str:
+# kind -> (letter, meaning), as in Kea3's vocab.KINDS; the graph of Kea3 0.6.2 or later brings its own ("kinds")
+KIND_INFO = {
+    "question": ("Q", "What we want to know, in one sentence; answered through the hypotheses that address it and the probes and tests that test them. It does not run itself."),
+    "hypothesis": ("H", "A claim about biology that data could show wrong; says what we would see if it holds and if it fails."),
+    "premise": ("P", "Something taken as true for now (known, or stated by a person); can carry settled conventions such as the replicate unit."),
+    "caveat": ("C", "A doubt or limit that could make a result misleading."),
+    "decision": ("D", "A choice made, with its reason (a threshold, a cohort, a method)."),
+    "term": ("W", "A definition: what a measure or word means here."),
+    "survey": ("S", "A look at the data without a hypothesis (counts, distributions)."),
+    "probe": ("E", "A careful but exploratory analysis, not fixed in advance; its results are exploratory. Promoted to a test once its criteria are complete."),
+    "test": ("T", "A formal, planned test of a hypothesis: prediction, method, data, replicate unit, threshold and alpha fixed before it runs; its result is a priori when they were complete at its first run."),
+    "result": ("R", "What a run found: facts, effect sizes, n; no interpretation."),
+    "objection": ("X", "A problem raised against a node by the adversarial reviewer or a person; ends as fixed, caveat or dismissed."),
+}
+
+
+def letters_table() -> str:
+    """What the letter of an id means (W1 is a term), for the help page."""
+    rows = "".join(f"<tr><td><b>{letter}</b></td><td>{_esc(kind)}</td><td>{_esc(meaning)}</td></tr>"
+                   for kind, (letter, meaning) in KIND_INFO.items())
+    return (f"<table class='keys'><tr><th>Letter</th><th>Kind</th><th>What it is</th></tr>{rows}</table>"
+            "<p>Data, genes, cell types and other entities keep their own ids (for example <code>HGNC:11999</code> "
+            "for a gene).</p>")
+
+
+def sent_text(kind: str, node: str, level, anchored: bool = False, reply: bool = False) -> str:
     """What the page says after a rating or a note went to Kea3."""
+    if reply:
+        return "Reply sent. Claude reads it with the note it answers in the next conversation."
     if kind == "support":
         return f"You support {node}: {level} of 5 ({LEVEL_WORDS.get(int(level), '')})."
     if kind == "reject":
@@ -351,6 +414,14 @@ SCRIPT = r"""
   const objectionsOf = n => { for (const f of n.flags || []) { const m = /^(\d+) open objection\(s\)(?:, (\d+) major)?/.exec(f);
     if (m) return {open: Number(m[1]), major: Number(m[2] || 0)}; } return {open: objections[n.id] || 0, major: 0}; };
   const LABEL_MARK = {'a priori': ' · a priori', 'post hoc': ' · post hoc'};
+  /* what the letter of an id means: W1 is a term */
+  const KINDS = Object.assign({}, CONF.kinds || {}, DATA.kinds || {});
+  const kindTip = n => { const k = KINDS[n.kind]; if (n.entity || !k) return n.kind;
+    return `${k.letter} = ${n.kind}: ${k.meaning}`; };
+  const an = word => /^[aeiou]/i.test(word) ? 'an' : 'a';
+  const kindLine = n => { const k = KINDS[n.kind];
+    if (n.entity) return `<b>${esc(n.id)}</b> is ${an(n.kind)} <b>${esc(n.kind)}</b>: data, a gene, a cell type or another entity the work names.`;
+    return `<b>${esc(n.id)}</b> is ${an(n.kind)} <b>${esc(n.kind)}</b>${k ? ` (ids starting with ${esc(k.letter)}). ${esc(k.meaning)}` : '.'}`; };
   const label = n => {
     const p = people(n), notes = notesOf(n).filter(c => !c.handled).length;
     return (p.rejects ? '⊘ ' : '') + (STAND[n.standing] || '') + n.id + (n.kind === 'result' ? LABEL_MARK[n.label] || '' : '') + '  ' + cut(n.title, 64)
@@ -473,7 +544,7 @@ SCRIPT = r"""
   function bump(element) { const target = element || box('graph'); if (target.animate) target.animate([{transform: 'translateX(0)'}, {transform: 'translateX(-3px)'}, {transform: 'translateX(3px)'}, {transform: 'translateX(0)'}], {duration: 160}); }
 
   /* ================================================================ the reading view */
-  const reader = box('k3-read'), article = box('k3-text'), notes = box('k3-notes'), scroller = box('k3-scroll');
+  const reader = box('k3-read'), article = box('k3-text'), notes = box('k3-notes'), scroller = box('k3-scroll'), facts = box('k3-facts');
   let reading = null, blocks = [], at = -1, composing = null, pushed = false;
   function renderMarkdown(text) {
     const safe = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;');    // no HTML from node texts
@@ -502,6 +573,63 @@ SCRIPT = r"""
     if (head && head.nextElementSibling && head.nextElementSibling.tagName === 'UL') head.nextElementSibling.remove();
     if (head) head.remove();
   }
+  /* Kea3's text ends with the node's connections and its objections (for voice); on the page they go beside the text */
+  const headOf = el => el && el.tagName === 'P' && el.firstChild && el.firstChild === el.firstElementChild
+                       && el.firstElementChild.tagName === 'STRONG' ? el.firstElementChild.textContent.trim() : '';
+  function takeSections() {
+    const links = [];
+    Array.from(article.querySelectorAll(':scope > p')).forEach(head => {
+      const word = headOf(head); if (!head.isConnected) return;
+      if (word === 'Connections') {
+        const list = head.nextElementSibling;
+        if (list && list.tagName === 'UL') { list.querySelectorAll(':scope > li').forEach(li => {
+          const link = li.querySelector('a[href^="#"]'), said = li.textContent, colon = said.indexOf(':');
+          if (link && colon > 0) links.push({word: said.slice(0, colon).trim(), id: decodeURIComponent(link.getAttribute('href').slice(1))}); });
+          list.remove(); }
+        head.remove();
+      } else if (/^Objections from/.test(word)) {
+        let next = head.nextElementSibling;
+        while (next && !/^(Review|Runs|People)\b/.test(headOf(next)) && !/^H[23]$/.test(next.tagName)) { const after = next.nextElementSibling; next.remove(); next = after; }
+        head.remove();
+      }
+    });
+    return links;
+  }
+  function linkRow(id, extra = '') {
+    const d = byId[id]; if (!d) return `<div class="lk"><span class="sid">${esc(id)}</span></div>`;
+    const tag = d.kind === 'hypothesis' || d.kind === 'premise' || d.kind === 'result' || isAction(d.kind) ? chip(d) : '';
+    return `<a class="lk" href="#${esc(id)}" title="${esc(id + ': ' + d.title)}"><span class="sid" title="${esc(kindTip(d))}">${esc(id)}</span>${extra}${tag}<span class="lt">${esc(d.title)}</span></a>`;
+  }
+  /* many links of one kind: ids only, the kind in the border (as in the graph), the title on hover */
+  const idChip = id => { const d = byId[id]; if (!d) return `<span class="idc">${esc(id)}</span>`;
+    const lab = d.kind === 'result' ? ' l-' + (d.label || 'exploratory').replace(/\s+/g, '') : '';
+    return `<a class="lk idc k-${esc(d.kind)}${lab}" href="#${esc(id)}" title="${esc(id + ' · ' + d.kind + (d.kind === 'result' ? ', ' + (d.label || 'exploratory') : d.standing ? ', ' + d.standing : '') + ': ' + d.title)}">${esc(id)}</a>`; };
+  const OBJECTION_STATE = {fixed: 'fixed', caveat: 'now a caveat', dismissed: 'dismissed'};
+  function objectionsHtml(n) {
+    const list = sources(n.id, 'challenges').filter(x => byId[x].kind === 'objection'); if (!list.length) return '';
+    const major = x => byId[x].severity === 'major';
+    const open = list.filter(x => byId[x].status === 'open').sort((a, b) => major(b) - major(a) || natural(a, b));
+    const done = list.filter(x => byId[x].status !== 'open').sort(natural), heavy = open.filter(major).length, SHOWN = Math.max(2, heavy);
+    const row = x => linkRow(x, major(x) && byId[x].status === 'open' ? '<span class="sev">major</span>' : byId[x].status !== 'open' ? `<span class="done">${esc(OBJECTION_STATE[byId[x].status] || byId[x].status)}</span>` : '');
+    return `<h3>Objections<span class="count${heavy ? ' warn' : ''}">${open.length ? open.length + ' open' + (heavy ? ', ' + heavy + ' major' : '') : 'all handled'}</span></h3>`
+      + (n.kind === 'probe' && open.length ? '<p class="hint2">A light review: only a major objection is raised before the run; the rest are taken into account during or after it.</p>' : '')
+      + open.slice(0, SHOWN).map(row).join('')
+      + (open.length > SHOWN ? `<details><summary>${open.length - SHOWN} more open</summary>${open.slice(SHOWN).map(row).join('')}</details>` : '')
+      + (done.length ? `<details><summary>${done.length} handled</summary>${done.map(row).join('')}</details>` : '');
+  }
+  function factsHtml(n, links) {
+    const groups = [];
+    links.forEach(l => { let g = groups.find(x => x.word === l.word); if (!g) groups.push(g = {word: l.word, ids: []}); if (!g.ids.includes(l.id)) g.ids.push(l.id); });
+    return `<p class="what">${kindLine(n)} <a href="/kea3/help#letters">All the letters</a></p>`
+      + (groups.length ? '<h3>Connections</h3>' + groups.map(g => `<div class="gw">${esc(g.word)}</div>`
+          + (g.ids.length <= 2 ? g.ids.map(id => linkRow(id)).join('') : `<div class="ids">${g.ids.map(idChip).join('')}</div>`)).join('') : '')
+      + objectionsHtml(n);
+  }
+  facts.addEventListener('toggle', () => { if (reading) placeNotes(); }, true);
+  facts.addEventListener('click', ev => {
+    const link = ev.target.closest('a.lk'); if (!link) return;
+    ev.preventDefault(); const id = decodeURIComponent(link.getAttribute('href').slice(1)); if (byId[id]) open(id);
+  });
   const mine = n => people(n).stances.find(s => s.person === CONF.me);
   const when = t => t ? String(t).slice(0, 10) : '';
   function open(id, options = {}) {
@@ -519,8 +647,10 @@ SCRIPT = r"""
     rateBar(n);
     article.innerHTML = renderMarkdown(n.text);
     dropFilesList(n);
+    facts.innerHTML = factsHtml(n, takeSections());
     article.insertAdjacentHTML('beforeend', filesHtml(n));
     blocks = Array.from(article.querySelectorAll(':scope > h2, :scope > h3, :scope > p, :scope > blockquote, :scope > table, :scope > pre, :scope > ul > li, :scope > ol > li'));
+    if (blocks[0]) blocks[0].insertAdjacentHTML('afterend', `<p class="what-top">${kindLine(n)}</p>`);
     blocks.forEach((b, i) => { b.classList.add('blk'); b.dataset.b = i; b.tabIndex = -1; });
     if (fresh) { at = -1; scroller.scrollTop = 0; }
     placeNotes();
@@ -563,17 +693,36 @@ SCRIPT = r"""
     }
   }
   const narrow = () => window.matchMedia('(max-width: 900px)').matches;
+  /* a note and the replies to it are one thread: the first note (or a reject) with the answers under it */
   function cards() {
-    const n = byId[reading], list = [];
-    people(n).stances.filter(s => s.kind === 'reject').forEach(s => list.push({kind: 'reject', block: 0, html:
+    const n = byId[reading], list = [], all = notesOf(n), byNote = Object.fromEntries(all.map(c => [c.id, c]));
+    const rejects = people(n).stances.filter(s => s.kind === 'reject'), rejectIds = new Set(rejects.map(s => s.id).filter(Boolean));
+    const rootOf = c => { let here = c;
+      for (let i = 0; i < 50 && here.reply_to; i++) { if (rejectIds.has(here.reply_to)) return here.reply_to; const parent = byNote[here.reply_to]; if (!parent) return here.id; here = parent; }
+      return here.id; };
+    const replies = {};
+    all.forEach(c => { const root = rootOf(c); if (root !== c.id) (replies[root] = replies[root] || []).push(c); });
+    const thread = root => (replies[root] || []).map(c => `<div class="reply"><div><span class="who">${esc(c.person)}</span><span class="when">${when(c.time)}</span></div>`
+      + `<p>${esc(c.text)}</p><div class="state">${c.handled ? 'Taken up: ' + esc(c.handled) : 'Waiting for Claude.'}</div></div>`).join('');
+    const answer = root => root ? `<div class="acts"><button type="button" class="linkish" data-reply="${root}" title="Reply (Shift+c)">Reply</button></div>` : '';
+    rejects.forEach(s => list.push({kind: 'reject', block: 0, thread: s.id || null, html:
       `<div><span class="who">${esc(s.person)}</span> rejects this<span class="when">${when(s.time)}</span></div><p>${esc(s.text || '')}</p>`
-      + `<div class="state">${s.answered ? 'Claude answered: ' + esc(s.answered) : 'Waiting for Claude.'}</div>`}));
-    notesOf(n).forEach(c => { const block = blockOf(c.anchor);
+      + `<div class="state">${s.answered ? 'Claude answered: ' + esc(s.answered) : 'Waiting for Claude.'}</div>` + thread(s.id) + answer(s.id)}));
+    all.filter(c => rootOf(c) === c.id).forEach(c => { const block = blockOf(c.anchor);
       const quote = c.anchor && (block < 0 || !wholePassage(blocks[block], c.anchor)) ? `<div class="quote">“${esc(cut(c.anchor, 160))}”</div>` : '';
-      list.push({kind: c.anchor ? 'note' : 'node', block, anchor: c.anchor, id: c.id, html:
+      list.push({kind: c.anchor ? 'note' : 'node', block, anchor: c.anchor, id: c.id, thread: c.id, person: c.person, html:
         `<div><span class="who">${esc(c.person)}</span>${c.anchor ? '' : ' on the whole node'}<span class="when">${when(c.time)}</span></div>${quote}<p>${esc(c.text)}</p>`
-        + `<div class="state">${c.handled ? 'Taken up: ' + esc(c.handled) : 'Waiting for Claude.'}</div>`}); });
+        + `<div class="state">${c.handled ? 'Taken up: ' + esc(c.handled) : 'Waiting for Claude.'}</div>` + thread(c.id) + answer(c.id)}); });
     return list;
+  }
+  function reply(root) {
+    const card = cards().find(c => c.thread === root); if (!card) return;
+    compose('comment', card.block, card.anchor || '', root);
+  }
+  function replyHere() {
+    const here = at > 0 ? at : 0, threads = cards().filter(c => c.thread && c.block === here);
+    if (!threads.length) { toast('No note on this passage to reply to; c leaves a new one.'); return; }
+    reply(threads[threads.length - 1].thread);
   }
   function placeNotes() {
     notes.innerHTML = ''; article.querySelectorAll('.card, .addnote, .orphans').forEach(e => e.remove());
@@ -581,7 +730,7 @@ SCRIPT = r"""
     article.querySelectorAll('mark').forEach(m => m.replaceWith(...m.childNodes));
     const list = cards();
     list.forEach(card => { if (card.block > 0 && card.anchor) markQuote(blocks[card.block], card.anchor); if (card.block > 0) blocks[card.block].classList.add('noted'); });
-    if (composing) list.push({kind: 'compose', block: composing.block, compose: true});
+    if (composing && !(composing.replyTo && list.some(card => card.thread === composing.replyTo))) list.push({kind: 'compose', block: composing.block, compose: true});
     const ordered = list.map((card, i) => ({...card, order: i})).sort((a, b) => (a.block < 0 ? 1e6 : a.block) - (b.block < 0 ? 1e6 : b.block) || a.order - b.order);
     const inline = narrow();
     let floor = 0, orphansShown = false;
@@ -589,20 +738,23 @@ SCRIPT = r"""
       const element = document.createElement('div');
       element.className = 'card ' + card.kind + (card.compose ? ' compose' : '');
       if (card.compose) element.innerHTML = composerHtml(); else element.innerHTML = card.html;
+      const answering = composing && composing.replyTo && card.thread === composing.replyTo;
+      if (answering) { element.classList.add('compose'); element.insertAdjacentHTML('beforeend', composerHtml()); }
       if (!card.compose) { element.tabIndex = -1;
         element.onmouseenter = () => card.block >= 0 && blocks[card.block].classList.add('hot');
         element.onmouseleave = () => card.block >= 0 && blocks[card.block].classList.remove('hot');
-        element.onclick = () => { if (card.block >= 0) focusBlock(card.block); }; }
+        element.onclick = ev => { if (ev.target.closest('button, textarea, a')) return; if (card.block >= 0) focusBlock(card.block); };
+        element.querySelectorAll('button[data-reply]').forEach(b => b.onclick = () => reply(Number(b.dataset.reply))); }
       if (inline) {
         if (card.block < 0) { if (!orphansShown) { const head = document.createElement('p'); head.className = 'orphans'; head.textContent = 'On an earlier wording'; article.append(head); orphansShown = true; } article.append(element); }
         else blocks[card.block].after(element);
       } else {
         notes.append(element);
         if (card.block < 0 && !orphansShown) { const head = document.createElement('p'); head.className = 'orphans'; head.textContent = 'On an earlier wording'; head.style.position = 'absolute'; head.style.top = floor + 'px'; notes.append(head); floor += 28; orphansShown = true; }
-        const wanted = card.block >= 0 ? blocks[card.block].offsetTop : floor;
+        const wanted = card.block >= 0 ? Math.round(blocks[card.block].getBoundingClientRect().top - notes.getBoundingClientRect().top) : floor;
         const y = Math.max(wanted, floor); element.style.top = y + 'px'; floor = y + element.offsetHeight + 8;
       }
-      if (card.compose) wireComposer(element);
+      if (card.compose || answering) wireComposer(element);
     });
     notes.style.height = floor + 'px';
     if (at >= 0) focusBlock(at, {quiet: true});
@@ -635,17 +787,19 @@ SCRIPT = r"""
     if (at <= 0) return compose('comment', 0, '');
     return compose('comment', at, norm(blocks[at].textContent).slice(0, 400));
   }
-  function compose(kind, block, anchor) {
+  function compose(kind, block, anchor, replyTo = null) {
     if (!reading) return;
     hideSelectionButton();
-    composing = {node: reading, kind, block, anchor, text: composing && composing.kind === kind && composing.block === block ? composing.text : ''};
+    const same = composing && composing.kind === kind && composing.block === block && composing.replyTo === replyTo;
+    composing = {node: reading, kind, block, anchor, replyTo, text: same ? composing.text : ''};
     placeNotes();
   }
   function composerHtml() {
     const c = composing;
-    const what = c.kind === 'reject' ? 'Why do you reject this node? Claude takes it up; the node is flagged until you change your rating.'
+    const what = c.replyTo ? 'Your reply, for the people here and for Claude to read with the note:'
+               : c.kind === 'reject' ? 'Why do you reject this node? Claude takes it up; the node is flagged until you change your rating.'
                : c.anchor ? 'A note on this passage, for Claude to take up:' : 'A note on the whole node, for Claude to take up:';
-    const quote = c.anchor && blocks[c.block] && !wholePassage(blocks[c.block], c.anchor) ? `<div class="quote">“${esc(cut(c.anchor, 160))}”</div>` : '';
+    const quote = !c.replyTo && c.anchor && blocks[c.block] && !wholePassage(blocks[c.block], c.anchor) ? `<div class="quote">“${esc(cut(c.anchor, 160))}”</div>` : '';
     return `<div>${esc(what)}</div>${quote}<textarea id="k3-words" aria-label="${esc(what)}">${esc(c.text)}</textarea>`
       + `<div class="row-buttons"><button type="button" id="k3-send">${c.kind === 'reject' ? 'Reject' : 'Send'}</button>`
       + `<button type="button" id="k3-cancel">Cancel</button><span class="empty">Ctrl+Enter sends, Esc cancels</span></div><p id="k3-sent" class="empty" role="status"></p>`;
@@ -662,16 +816,16 @@ SCRIPT = r"""
   function cancelNote() { composing = null; placeNotes(); if (at >= 0) blocks[at].focus({preventScroll: true}); else article.focus({preventScroll: true}); }
   async function sendNote() {
     const c = composing; if (!c || !c.text.trim()) { toast(c && c.kind === 'reject' ? 'Say why you reject it first.' : 'Write the note first.'); return; }
-    const answer = await react(c.kind, {text: c.text, anchor: c.kind === 'comment' ? c.anchor : ''});
+    const answer = await react(c.kind, {text: c.text, anchor: c.kind === 'comment' ? c.anchor : '', replyTo: c.replyTo});
     if (answer && answer.ok) { composing = null; placeNotes(); }
     else if (answer) { const out = box('k3-sent'); if (out) { out.textContent = answer.text; out.style.color = '#9b1c1c'; } }
   }
-  async function react(kind, {level = null, text = '', anchor = ''} = {}) {
+  async function react(kind, {level = null, text = '', anchor = '', replyTo = null} = {}) {
     const id = reading || selected; if (!id) { toast('Select a node first.'); return null; }
     let answer;
     try {
       const reply = await fetch('/kea3/react', {method: 'POST', headers: {'content-type': 'application/json'},
-        body: JSON.stringify({token: CONF.token, node: id, kind, level, text, anchor})});
+        body: JSON.stringify({token: CONF.token, node: id, kind, level, text, anchor, reply_to: replyTo || null})});
       answer = await reply.json();
     } catch (error) { answer = {ok: false, text: 'Not sent: the hub could not be reached.'}; }
     const n = byId[id];
@@ -682,7 +836,7 @@ SCRIPT = r"""
       p.supporters = levels.length; p.rejects = p.stances.filter(s => s.kind === 'reject').length;
       p.mean_level = levels.length ? Math.round(levels.reduce((a, b) => a + b, 0) / levels.length * 10) / 10 : null;
     } else if (answer.ok && kind === 'comment') {
-      notesOf(n).push({id: answer.id, person: CONF.me, text: text.trim(), anchor: norm(anchor), time: new Date().toISOString(), handled: ''});
+      notesOf(n).push({id: answer.id, person: CONF.me, text: text.trim(), anchor: norm(anchor), time: new Date().toISOString(), handled: '', reply_to: replyTo || null});
     }
     if (answer.ok) { cy.$id(id).data({label: label(n), rejected: people(n).rejects ? 1 : 0}); if (reading === id) { rateBar(n); if (kind !== 'comment') placeNotes(); }
                      renderStory(!reading && view === 'story'); }
@@ -888,7 +1042,7 @@ SCRIPT = r"""
     return `<div class="srow" role="treeitem" aria-level="${row.depth + 1}"${row.kids ? ` aria-expanded="${row.open}"` : ''} tabindex="-1" `
       + `data-key="${esc(row.key)}" data-id="${esc(row.id)}" style="--d:${row.depth}">`
       + `<span class="tw" aria-hidden="true">${row.kids ? '▸' : ''}</span>`
-      + `<span class="sline"><span class="sid">${esc(n.id)}</span>${chip(n)}<span class="stitle">${esc(n.title)}</span></span>`
+      + `<span class="sline"><span class="sid" title="${esc(kindTip(n))}">${esc(n.id)}</span>${chip(n)}<span class="stitle">${esc(n.title)}</span></span>`
       + `<span class="sside">${side(n, row)}</span><span class="smeta">${row.key.startsWith('most:') ? (decides[n.id] ? '<span><b>' + esc(withoutIt(n.id)) + '</b></span>' : '') : meta(n, row)}</span></div>`;
   }
   const rowElement = key => tree.querySelector(`.srow[data-key="${CSS.escape(key)}"]`);
@@ -965,7 +1119,8 @@ SCRIPT = r"""
   function trailHtml(id) {
     const n = byId[id], path = trailOf(id);
     const steps = path.slice(0, -1).map(step => `<button type="button" data-go="${esc(step)}" title="${esc(byId[step].title)} (u goes up)">${esc(step)}</button><span>›</span>`).join('');
-    return `<span class="trail">${steps}<span class="here">${esc(n.id)}</span>${chip(n)}<span>${esc(n.kind)}</span></span>`;
+    const tag = n.kind === 'hypothesis' || n.kind === 'premise' || n.kind === 'result' || isAction(n.kind);
+    return `<span class="trail">${steps}<span class="here" title="${esc(kindTip(n))}">${esc(n.id)}</span>${tag ? chip(n) : ''}<span title="${esc(kindTip(n))}">${esc(n.kind)}</span></span>`;
   }
   function up(to) {
     const key = keyFor(reading || selected), path = trailOf(reading || selected), target = to || path[path.length - 2];
@@ -1059,7 +1214,7 @@ SCRIPT = r"""
     if (reading && at > 0) text = `${reading} · passage ${at} of ${blocks.length - 1}: c leaves a note on it`;
     bar.querySelector('.what').textContent = text;
     bar.querySelector('.keys').innerHTML = reading
-      ? '<kbd>j</kbd><kbd>k</kbd> passages <kbd>c</kbd> note <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>u</kbd> up <kbd>Esc</kbd> back <kbd>?</kbd> keys'
+      ? '<kbd>j</kbd><kbd>k</kbd> passages <kbd>c</kbd> note <kbd>C</kbd> reply <kbd>i</kbd> links <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>u</kbd> up <kbd>Esc</kbd> back <kbd>?</kbd> keys'
       : view === 'story'
       ? '<kbd>↑</kbd><kbd>↓</kbd> lines <kbd>→</kbd><kbd>←</kbd> open, close <kbd>Enter</kbd> read <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>v</kbd> graph <kbd>?</kbd> keys'
       : '<kbd>←</kbd><kbd>→</kbd> links <kbd>↑</kbd><kbd>↓</kbd> lane <kbd>Enter</kbd> read <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>v</kbd> story <kbd>?</kbd> keys';
@@ -1110,6 +1265,8 @@ SCRIPT = r"""
       case '1': case '2': case '3': case '4': case '5': if (where()) react('support', {level: Number(ev.key)}); else toast('Select a node first.'); break;
       case 'r': if (reading) compose('reject', 0, ''); else if (selected) { open(selected, {push: true}); compose('reject', 0, ''); } else toast('Select a node first.'); break;
       case 'c': if (reading) noteHere(); else if (selected) { open(selected, {push: true}); compose('comment', 0, ''); } else toast('Select a node first.'); break;
+      case 'C': if (reading) replyHere(); else handled = false; break;
+      case 'i': if (reading) { const first = facts.querySelector('a.lk'); if (first) { first.focus(); first.scrollIntoView({block: 'nearest'}); } else toast('Nothing linked to this node yet.'); } else handled = false; break;
       case 'g': goPending = Date.now(); break;
       default: handled = false;
     }
@@ -1151,7 +1308,8 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
                    f"{_esc(item.get('title'))}</td><td class='why'>{_esc('; '.join(item.get('reasons') or []))}</td></tr>"
                    for item in attention)
     legend = "".join(f"<span><i style='background:{COLOURS[kinds[0]]}'></i>{_esc(label)}</span>" for label, kinds in LANES)
-    conf = {"lanes": LANES, "colours": COLOURS, "edges": EDGE_COLOURS, "levels": LEVEL_WORDS, "token": token, "me": person}
+    conf = {"lanes": LANES, "colours": COLOURS, "edges": EDGE_COLOURS, "levels": LEVEL_WORDS, "token": token, "me": person,
+            "kinds": {kind: {"letter": letter, "meaning": meaning} for kind, (letter, meaning) in KIND_INFO.items()}}
     counts = _story_counts(nodes)
     body = (
         "<div class='k3'>"
@@ -1188,7 +1346,8 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
         "<div class='readbar'><button type='button' id='k3-back' title='Esc'>← Back</button>"
         "<span class='where' id='k3-where'></span><div class='levels' id='k3-rate'></div></div>"
         "<div class='scroll' id='k3-scroll'><div class='page'><article class='md' id='k3-text' tabindex='-1'></article>"
-        "<aside class='notes' id='k3-notes' aria-label='Notes'></aside></div></div>"
+        "<div class='side'><section class='facts' id='k3-facts' aria-label='What it is, its connections and objections'>"
+        "</section><aside class='notes' id='k3-notes' aria-label='Notes'></aside></div></div></div>"
         "</div>"
         "<button type='button' class='selnote' id='k3-selnote' hidden>✎ Note on these words <kbd>c</kbd></button>"
         "<div class='status' id='k3-status'><span class='what'></span><span class='keys'></span></div>"
@@ -1332,6 +1491,9 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "review that does not hold it back), a node is reviewed again once its objections are handled and it "
         "changed, and every node that much of "
         "the work rests on and that nobody has rated yet is listed under <i>Needs a look</i>.</p>"
+        "<h2 id='letters'>What the letters mean</h2>"
+        "<p>Every node has an id: a letter for its kind and a number, such as H1 or W1.</p>"
+        f"{letters_table()}"
         "<h2>The story</h2>"
         "<p>The page opens on the story: the work as a list you read from top to bottom. <b>Most relied on</b> comes "
         "first: the nodes most of the work was built on (the number says how many nodes, directly or through others: "
@@ -1370,17 +1532,22 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "<i>objections</i> to see them). <b>◆4</b>: the mean support of the people who rated it. <b>✎2</b>: two notes "
         "wait for Claude.</li></ul>"
         "<h2>Reading a node</h2>"
-        "<p>Click a line or a node (or select it with the arrow keys and press Enter) to read it: Kea3's text in large type, with "
-        "the notes people left in the margin on the right, each beside the passage it is about (on a phone, under it). "
-        "The text says what the node says, where it stands, what a probe or test still needs before its result can count as "
-        "fixed in advance, the numbers recorded, its connections (click an id to go there), and the review's "
-        "objections. The bar on top shows the trail, such as H1 › E8 › R14: click a step, or press <kbd>u</kbd>, to go "
-        "up. <kbd>Esc</kbd> or the browser's back button returns to where you were.</p>"
+        "<p>Click a line or a node (or select it with the arrow keys and press Enter) to read it: Kea3's text on the "
+        "left, in large type. The text says what the node says, where it stands, what a probe or test still needs "
+        "before its result can count as fixed in advance, and the numbers recorded. On the right: what kind of node it "
+        "is, its <b>connections</b> (what it tests, what tests it, what it uses, its results) and the review's "
+        "<b>objections</b>, the open and major ones first; click one to read it (or press <kbd>i</kbd> and move with "
+        "Tab). Under those, the notes people left, each beside the passage it is about. On a phone the notes sit under "
+        "their passage and the connections and objections follow the text. The bar on top shows the trail, such as "
+        "H1 › E8 › R14: click a step, or press <kbd>u</kbd>, to go up. <kbd>Esc</kbd> or the browser's back button "
+        "returns to where you were.</p>"
         "<h2>Notes</h2>"
         "<p>Click a passage (or move to it with <kbd>j</kbd> and <kbd>k</kbd>) and press <kbd>c</kbd> or the <b>+</b> "
         "beside it to leave a note on it; select a few words to leave a note on just those. A note on the title, or "
         "<i>Note on the node</i>, is about the whole node. Claude takes each note up in the next conversation: it "
-        "changes the passage, adds a caveat, or says why not; the note then shows what was done.</p>"
+        "changes the passage, adds a caveat, or says why not; the note then shows what was done. <b>Reply</b> under a "
+        "note (or a reject), or <kbd>Shift</kbd>+<kbd>c</kbd> on its passage, to answer it: the reply stays with the "
+        "note, the others see it, and Claude reads it with the note it answers.</p>"
         "<h2>Rating a node</h2>"
         "<p>In the story, the graph or the reading view, select a node and say how sure you are that it holds: <b>1</b> maybe, <b>2</b> somewhat sure, <b>3</b> fairly sure, <b>4</b> "
         "quite sure, <b>5</b> certain. Or <b>reject</b> it, with the reason. A new rating replaces your earlier one. A "

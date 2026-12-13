@@ -288,10 +288,11 @@ def file(config: dict, artefact_id: str) -> tuple[bytes, str, str]:
 WEB_REACTIONS = ("support", "reject", "comment")
 
 
-def react_web(config: dict, person: str, node_id: str, kind: str, text: str, level=None, anchor: str = "") -> str:
+def react_web(config: dict, person: str, node_id: str, kind: str, text: str, level=None, anchor: str = "",
+              reply_to=None) -> str:
     """A signed-in reader's support (level 1 maybe .. 5 certain), reject (with the reason) or comment (on the whole
-    node, or on the passage ``anchor`` quotes) from the hub's graph page, recorded as theirs (via web). Answers Kea3's
-    "#<id>"."""
+    node, or on the passage ``anchor`` quotes, or answering the comment or reject numbered ``reply_to``; Kea3 0.6.2)
+    from the hub's graph page, recorded as theirs (via web). Answers Kea3's "#<id>"."""
     if kind not in WEB_REACTIONS:
         raise Refusal("unknown reaction")
     if kind == "support":
@@ -308,6 +309,15 @@ def react_web(config: dict, person: str, node_id: str, kind: str, text: str, lev
         arguments["level"] = level
     if kind == "comment" and anchor.strip():
         arguments["anchor"] = " ".join(anchor.split())[:400]
+    if reply_to not in (None, "", 0):
+        if kind != "comment":
+            raise Refusal("only a note can answer a note")
+        try:
+            arguments["reply_to"] = int(reply_to)
+        except (TypeError, ValueError):
+            raise Refusal("the note to answer was not understood") from None
+        if arguments["reply_to"] <= 0:
+            raise Refusal("the note to answer was not understood")
     answer = _post(config, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                             "params": {"name": "react", "arguments": arguments}}, TIMEOUT_SECONDS)
     if "error" in answer:

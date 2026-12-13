@@ -975,14 +975,16 @@ class HubApp:
             kind = str(form.get("kind") or "")
             node = str(form.get("node") or "")
             anchor = str(form.get("anchor") or "")
+            reply_to = form.get("reply_to")
             try:
                 answer = kea3link.react_web(config, account_name or orcid, node, kind, str(form.get("text") or ""),
-                                            form.get("level"), anchor)
+                                            form.get("level"), anchor, reply_to)
             except kea3link.Refusal as refusal:
                 return JSONResponse({"ok": False, "text": f"Not sent: {refusal}."})
             log.info("kea3 %s on %s by %s", kind, node, orcid)
             number = re.match(r"#(\d+)", answer.strip())
-            return JSONResponse({"ok": True, "text": kea3web.sent_text(kind, node, form.get("level"), bool(anchor.strip())),
+            return JSONResponse({"ok": True, "text": kea3web.sent_text(kind, node, form.get("level"), bool(anchor.strip()),
+                                                                       reply=bool(reply_to)),
                                  "id": int(number.group(1)) if number else None})
         settings = self.hub.settings()
         title = str(settings.get("title") or "Kea hub")
