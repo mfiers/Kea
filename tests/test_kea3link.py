@@ -403,7 +403,11 @@ def test_the_reading_view_says_what_a_node_is_and_puts_its_links_beside_the_text
     for fragment in ("id='k3-facts'", "function takeSections()", "function objectionsHtml(n)", "kindLine(n)",
                      "data-reply=", "reply_to: replyTo || null", "case 'C':", "case 'i':", "/kea3/help#letters"):
         assert fragment in page, fragment
+    for fragment in ("id='k3-toc'", "id='k3-toc-button'", "function buildToc()", "case 't':", ".k3 .k-hypothesis{--k:#a23c9e}",
+                     ".k3 .k-test{--k:", "sid ${kc(n)}"):
+        assert fragment in page, fragment
     help_page = apex.get("/kea3/help").text
+    assert "<b>Contents</b> lists the sections" in help_page
     assert "<h2 id='letters'>What the letters mean</h2>" in help_page
     assert "<tr><td><b>W</b></td><td>term</td>" in help_page and "<b>Reply</b> under a" in help_page
 

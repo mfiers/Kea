@@ -91,9 +91,9 @@ letter-spacing:.05em;color:#4a5160;font-weight:700}
 .k3 .g-none{color:#9b5d12}.k3 .g-on{color:#1f5fa8;font-weight:600}.k3 .g-rej{color:#b3261e;font-weight:600}.k3 .g-me{color:#1d2330}
 .k3 .chip{display:inline-block;font-size:11.5px;line-height:1.15;padding:2px 6px;border-radius:4px;border:1px solid #d5d9e0;
 white-space:nowrap;font-weight:600;color:#5c6370;background:#fff}
-.k3 .c-test{background:#3f7cac;border-color:#3f7cac;color:#fff}
-.k3 .c-probe{color:#2f7a52;border:1px dashed #4a9b6e}
-.k3 .c-survey{color:#23706f;border:1px dotted #2b8a8b}
+.k3 .c-test{background:#fff;border:1.5px solid #2a7f62;color:#1f5f49}
+.k3 .c-probe{color:#3d6b21;border:1px dashed #4f8a2b}
+.k3 .c-survey{color:#12656c;border:1px dotted #17818a}
 .k3 .c-apriori{background:#1d2330;border-color:#1d2330;color:#fff}
 .k3 .c-posthoc{background:#fff3e0;border-color:#e0a050;color:#8a4f0c}
 .k3 .c-exploratory{color:#5c6370;border-color:#c3c9d4}
@@ -184,12 +184,31 @@ text-decoration:none;min-width:0}
 .k3 .facts .ids{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0}
 .k3 .facts a.idc{display:inline-block;margin:0;padding:1px 7px;border:1px solid #c9ced8;border-radius:4px;font-weight:700;
 font-size:13px;font-variant-numeric:tabular-nums}
-.k3 .facts a.idc.k-test{border:2px solid #1f5fa8}.k3 .facts a.idc.k-probe{border:1.5px dashed #2e8b57}
-.k3 .facts a.idc.k-survey{border:1.5px dotted #6b7280}.k3 .facts a.idc.l-apriori{background:#eef2f8;border-color:#1d2330}
-.k3 .facts a.idc.l-posthoc{border-color:#d08a2e}
+.k3 .facts a.idc[class*=' k-']{background:var(--k);border-color:var(--k);color:#fff}
+.k3 .facts a.idc:hover,.k3 .facts a.idc:focus{filter:brightness(1.12);background:var(--k)}
+.k3 .facts a.idc.l-apriori{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #1d2330}
+.k3 .facts a.idc.l-posthoc{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #d08a2e}
 .k3 .facts details summary{cursor:pointer;color:var(--muted);font-size:12.5px;margin-top:6px}
 .k3 .facts .hint2{color:var(--muted);font-size:12.5px;margin:0 0 3px}
 .k3 .what-top{display:none}
+/* the contents of a node: a column on the left on wide screens, else a list under the Contents button */
+.k3 .toc{display:none;font-size:13.5px;line-height:1.35}
+.k3 .toc.open{display:block;position:fixed;left:18px;width:300px;max-height:65vh;overflow:auto;z-index:16;background:#fff;
+border:1px solid var(--line);border-radius:10px;padding:8px 8px 10px;box-shadow:0 6px 24px rgba(20,24,33,.18)}
+.k3 .toc .toch{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:2px 8px 6px}
+.k3 .toc ol{list-style:none;margin:0;padding:0}
+.k3 .toc li.sep{border-top:1px solid var(--line);margin:6px 8px}
+.k3 .toc button{display:block;width:100%;text-align:left;background:none;border:none;border-left:3px solid transparent;
+border-radius:0 5px 5px 0;padding:4px 8px;color:#1d2330;font:inherit;cursor:pointer}
+.k3 .toc button.sub{padding-left:20px}
+.k3 .toc button:hover,.k3 .toc button:focus{background:#eef3fb;outline:none}
+.k3 .toc button:focus-visible{box-shadow:inset 0 0 0 2px #1f5fa8}
+.k3 .toc button.on{border-left-color:#1f5fa8;font-weight:600}
+@media (min-width:1400px){
+.k3 .page{grid-template-columns:170px minmax(0,74ch) 340px;gap:0 48px}
+.k3 .toc,.k3 .toc.open{display:block;position:sticky;top:0;left:auto;width:auto;max-height:calc(100vh - 170px);overflow:auto;
+background:none;border:none;box-shadow:none;padding:4px 0;z-index:auto}
+.k3 .tocbtn{display:none}}
 .k3 .card .reply{border-top:1px solid var(--line);margin-top:7px;padding:6px 0 0 9px}
 .k3 .card .acts{margin-top:4px}
 .k3 button.linkish{background:none;border:none;padding:2px 0;color:#1f5fa8;font-size:13px;cursor:pointer;text-decoration:underline}
@@ -269,6 +288,9 @@ font-size:15px}
 .k3 .card{position:static;margin:8px 0 12px;font-size:14px}
 .k3 .side{margin-top:14px}
 .k3 .what-top{display:block;color:#4a5160;font-size:14.5px;margin:8px 0 4px}
+.k3 .toc.open{left:10px;right:10px;width:auto}
+.k3 .toc button{min-height:42px}
+.k3 .tocbtn kbd{display:none}
 .k3 .facts .what{display:none}
 .k3 .facts .lk{min-height:40px;align-items:center}
 .k3 .facts a.idc{min-width:44px;min-height:40px;line-height:36px;text-align:center}
@@ -285,10 +307,16 @@ LANES = [("Data and what is taken as given", ["entity", "premise", "decision", "
          ("Questions", ["question"]), ("Hypotheses", ["hypothesis"]),
          ("Tests, probes and surveys", ["test", "probe", "survey"]),
          ("Results", ["result"]), ("Caveats and objections", ["caveat", "objection"])]
-COLOURS = {"question": "#1f5fa8", "hypothesis": "#6a4c93", "premise": "#2e7d4f", "decision": "#5f6b73",
-           "term": "#8a7f3d", "entity": "#8c8577", "survey": "#2b8a8b", "probe": "#4a9b6e", "test": "#3f7cac",
-           "result": "#1d2330",
-           "caveat": "#b5651d", "objection": "#b3261e"}
+# one colour per kind, Kea 1's where the kind is the same (question, hypothesis, premise, result, decision, caveat,
+# term), so a reader of Kea 1 knows them at a glance; ids are badges in these colours, the graph's borders use them
+COLOURS = {"question": "#1f77b4", "hypothesis": "#a23c9e", "premise": "#6a4c93", "decision": "#757575",
+           "term": "#5f6b7a", "entity": "#8c8577", "survey": "#17818a", "probe": "#4f8a2b", "test": "#2a7f62",
+           "result": "#8c564b",
+           "caveat": "#c64f00", "objection": "#c0392b"}
+# .k-<kind> sets --k, the kind's colour; .sid (an id) is a badge in it
+STYLE += "".join(f".k3 .k-{kind}{{--k:{colour}}}" for kind, colour in COLOURS.items()) + (
+    ".k3 .sid[class*=' k-']{background:var(--k);color:#fff;border-radius:4px;padding:1px 6px;font-size:.92em}"
+    ".k3 .md h2 .sid{font-size:.8em;vertical-align:.12em;padding:2px 8px;margin-right:2px}")
 EDGE_COLOURS = {"supports": "#2e7d4f", "refutes": "#b3261e", "disputes": "#b3261e", "tests": "#6a4c93",
                 "addresses": "#1f5fa8", "answers": "#1f5fa8", "qualifies": "#b5651d", "rival_of": "#6a4c93"}
 LEVEL_WORDS = {1: "maybe", 2: "somewhat sure", 3: "fairly sure", 4: "quite sure", 5: "certain"}
@@ -314,6 +342,7 @@ KEYS = [
                         ("c", "a note on the passage (or on the words you selected); on the title: on the whole node"),
                         ("C", "reply to the last note on the passage (Shift+c)"),
                         ("i", "to the connections and objections beside the text; Tab moves through them"),
+                        ("t", "the contents of the node: ↓ ↑ choose a section, Enter goes there, Esc closes"),
                         ("u", "up the trail: from a result to its probe or test, from there to the hypothesis"),
                         ("← → n p", "to a linked node, or the next that needs a look, as in the graph"),
                         ("Esc", "back to the graph (or close the note you are writing)")]),
@@ -416,12 +445,13 @@ SCRIPT = r"""
   const LABEL_MARK = {'a priori': ' · a priori', 'post hoc': ' · post hoc'};
   /* what the letter of an id means: W1 is a term */
   const KINDS = Object.assign({}, CONF.kinds || {}, DATA.kinds || {});
+  const kc = n => 'k-' + (n.entity ? 'entity' : n.kind);
   const kindTip = n => { const k = KINDS[n.kind]; if (n.entity || !k) return n.kind;
     return `${k.letter} = ${n.kind}: ${k.meaning}`; };
   const an = word => /^[aeiou]/i.test(word) ? 'an' : 'a';
   const kindLine = n => { const k = KINDS[n.kind];
-    if (n.entity) return `<b>${esc(n.id)}</b> is ${an(n.kind)} <b>${esc(n.kind)}</b>: data, a gene, a cell type or another entity the work names.`;
-    return `<b>${esc(n.id)}</b> is ${an(n.kind)} <b>${esc(n.kind)}</b>${k ? ` (ids starting with ${esc(k.letter)}). ${esc(k.meaning)}` : '.'}`; };
+    if (n.entity) return `<span class="sid ${kc(n)}">${esc(n.id)}</span> is ${an(n.kind)} <b>${esc(n.kind)}</b>: data, a gene, a cell type or another entity the work names.`;
+    return `<span class="sid ${kc(n)}">${esc(n.id)}</span> is ${an(n.kind)} <b>${esc(n.kind)}</b>${k ? ` (ids starting with ${esc(k.letter)}). ${esc(k.meaning)}` : '.'}`; };
   const label = n => {
     const p = people(n), notes = notesOf(n).filter(c => !c.handled).length;
     return (p.rejects ? '⊘ ' : '') + (STAND[n.standing] || '') + n.id + (n.kind === 'result' ? LABEL_MARK[n.label] || '' : '') + '  ' + cut(n.title, 64)
@@ -598,12 +628,12 @@ SCRIPT = r"""
   function linkRow(id, extra = '') {
     const d = byId[id]; if (!d) return `<div class="lk"><span class="sid">${esc(id)}</span></div>`;
     const tag = d.kind === 'hypothesis' || d.kind === 'premise' || d.kind === 'result' || isAction(d.kind) ? chip(d) : '';
-    return `<a class="lk" href="#${esc(id)}" title="${esc(id + ': ' + d.title)}"><span class="sid" title="${esc(kindTip(d))}">${esc(id)}</span>${extra}${tag}<span class="lt">${esc(d.title)}</span></a>`;
+    return `<a class="lk" href="#${esc(id)}" title="${esc(id + ': ' + d.title)}"><span class="sid ${kc(d)}" title="${esc(kindTip(d))}">${esc(id)}</span>${extra}${tag}<span class="lt">${esc(d.title)}</span></a>`;
   }
   /* many links of one kind: ids only, the kind in the border (as in the graph), the title on hover */
   const idChip = id => { const d = byId[id]; if (!d) return `<span class="idc">${esc(id)}</span>`;
     const lab = d.kind === 'result' ? ' l-' + (d.label || 'exploratory').replace(/\s+/g, '') : '';
-    return `<a class="lk idc k-${esc(d.kind)}${lab}" href="#${esc(id)}" title="${esc(id + ' · ' + d.kind + (d.kind === 'result' ? ', ' + (d.label || 'exploratory') : d.standing ? ', ' + d.standing : '') + ': ' + d.title)}">${esc(id)}</a>`; };
+    return `<a class="lk idc ${kc(d)}${lab}" href="#${esc(id)}" title="${esc(id + ' · ' + d.kind + (d.kind === 'result' ? ', ' + (d.label || 'exploratory') : d.standing ? ', ' + d.standing : '') + ': ' + d.title)}">${esc(id)}</a>`; };
   const OBJECTION_STATE = {fixed: 'fixed', caveat: 'now a caveat', dismissed: 'dismissed'};
   function objectionsHtml(n) {
     const list = sources(n.id, 'challenges').filter(x => byId[x].kind === 'objection'); if (!list.length) return '';
@@ -650,7 +680,10 @@ SCRIPT = r"""
     facts.innerHTML = factsHtml(n, takeSections());
     article.insertAdjacentHTML('beforeend', filesHtml(n));
     blocks = Array.from(article.querySelectorAll(':scope > h2, :scope > h3, :scope > p, :scope > blockquote, :scope > table, :scope > pre, :scope > ul > li, :scope > ol > li'));
-    if (blocks[0]) blocks[0].insertAdjacentHTML('afterend', `<p class="what-top">${kindLine(n)}</p>`);
+    if (blocks[0]) { blocks[0].insertAdjacentHTML('afterend', `<p class="what-top">${kindLine(n)}</p>`);
+      const first = blocks[0].firstChild, lead = n.id + ' · ';
+      if (first && first.nodeType === 3 && first.data.startsWith(lead)) { first.data = first.data.slice(lead.length);
+        blocks[0].insertAdjacentHTML('afterbegin', `<span class="sid ${kc(n)}" title="${esc(kindTip(n))}">${esc(n.id)}</span> `); } }
     blocks.forEach((b, i) => { b.classList.add('blk'); b.dataset.b = i; b.tabIndex = -1; });
     if (fresh) { at = -1; scroller.scrollTop = 0; }
     placeNotes();
@@ -659,7 +692,7 @@ SCRIPT = r"""
   }
   function close() {
     if (reader.hidden) return;
-    reader.hidden = true; reading = null; composing = null; hideSelectionButton();
+    reader.hidden = true; reading = null; composing = null; hideSelectionButton(); closeToc(false);
     if (pushed) { pushed = false; history.back(); } else history.replaceState(null, '', location.pathname);
     status(); backToView();
   }
@@ -758,6 +791,7 @@ SCRIPT = r"""
     });
     notes.style.height = floor + 'px';
     if (at >= 0) focusBlock(at, {quiet: true});
+    buildToc();
   }
   function focusBlock(index, options = {}) {
     if (!blocks.length) return;
@@ -863,6 +897,68 @@ SCRIPT = r"""
     if (block && !(window.getSelection() && !window.getSelection().isCollapsed)) focusBlock(Number(block.dataset.b), {quiet: true});
   });
   window.addEventListener('resize', () => { if (reading) placeNotes(); });
+
+  /* ---------------------------------------------------------------- the contents of the node */
+  const toc = box('k3-toc'), tocButton = box('k3-toc-button');
+  let tocItems = [];
+  const tocWide = () => window.matchMedia('(min-width: 1400px)').matches;
+  function buildToc() {
+    const kindWords = new Set(Object.keys(KINDS)), items = [{label: 'Top', el: blocks[0], block: 0}];
+    blocks.forEach((b, i) => {
+      if (!i) return;
+      if (/^H[234]$/.test(b.tagName)) { items.push({label: cut(norm(b.textContent), 48), el: b, block: i, sub: b.tagName !== 'H2'}); return; }
+      const head = b.tagName === 'P' ? headOf(b) : '';
+      if (head && head.length <= 50 && !/\.$/.test(head) && !kindWords.has(head.toLowerCase())) items.push({label: head.replace(/:$/, ''), el: b, block: i});
+    });
+    const files = article.querySelector('.files'); if (files) items.push({label: 'Files', el: files});
+    const side = [];
+    facts.querySelectorAll('h3').forEach(h => { const count = h.querySelector('.count');
+      side.push({label: h.childNodes[0].textContent + (count ? ' · ' + count.textContent : ''), el: h, side: true}); });
+    const threads = reading ? cards().length : 0, firstCard = (narrow() ? article : notes).querySelector('.card:not(.compose)') || (narrow() ? article : notes).querySelector('.card');
+    if (threads && firstCard) side.push({label: 'Notes · ' + threads, el: firstCard, notes: true});
+    tocItems = items.concat(side);
+    toc.innerHTML = '<p class="toch">Contents</p><ol>' + items.map((item, k) => `<li><button type="button" data-i="${k}"${item.sub ? ' class="sub"' : ''}>${esc(item.label)}</button></li>`).join('')
+      + (side.length ? '<li class="sep" aria-hidden="true"></li>' + side.map((item, k) => `<li><button type="button" data-i="${items.length + k}">${esc(item.label)}</button></li>`).join('') : '') + '</ol>';
+    spy();
+  }
+  function spy() {
+    if (!reading || !tocItems.length) return;
+    const line = scroller.getBoundingClientRect().top + 100; let on = 0;
+    tocItems.forEach((item, k) => { if (!item.side && !item.notes && item.el.isConnected && item.el.getBoundingClientRect().top <= line) on = k; });
+    toc.querySelectorAll('button[data-i]').forEach(b => b.classList.toggle('on', Number(b.dataset.i) === on));
+  }
+  scroller.addEventListener('scroll', spy, {passive: true});
+  function openToc() {
+    if (!reading) return;
+    if (!tocWide()) { const rect = tocButton.getBoundingClientRect(); toc.style.top = Math.round(rect.bottom + 6) + 'px';
+                      toc.classList.add('open'); tocButton.setAttribute('aria-expanded', 'true'); }
+    (toc.querySelector('button.on') || toc.querySelector('button[data-i]') || toc).focus({preventScroll: true});
+  }
+  function closeToc(back) {
+    const was = toc.classList.contains('open');
+    toc.classList.remove('open'); tocButton.setAttribute('aria-expanded', 'false');
+    if (back && (was || toc.contains(document.activeElement))) { if (at >= 0) blocks[at].focus({preventScroll: true}); else article.focus({preventScroll: true}); }
+  }
+  function jumpTo(k) {
+    const item = tocItems[k]; if (!item || !item.el.isConnected) return;
+    closeToc(false);
+    item.el.scrollIntoView({block: 'start', behavior: 'smooth'});
+    if (item.block !== undefined) { focusBlock(item.block, {quiet: true}); blocks[item.block].focus({preventScroll: true}); }
+    else if (item.side) { const link = Array.from(facts.querySelectorAll('a.lk, summary')).find(a => item.el.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING);
+                          (link || facts).focus({preventScroll: true}); }
+    else if (item.notes) item.el.focus({preventScroll: true});
+    else article.focus({preventScroll: true});
+  }
+  toc.addEventListener('click', ev => { const b = ev.target.closest('button[data-i]'); if (b) jumpTo(Number(b.dataset.i)); });
+  toc.addEventListener('keydown', ev => {
+    const list = Array.from(toc.querySelectorAll('button[data-i]')), here = list.indexOf(document.activeElement);
+    const move = to => { const target = list[Math.max(0, Math.min(list.length - 1, to))]; if (target) target.focus(); };
+    const keysHere = {ArrowDown: () => move(here + 1), j: () => move(here + 1), ArrowUp: () => move(here - 1), k: () => move(here - 1),
+                      Home: () => move(0), End: () => move(list.length - 1), Escape: () => closeToc(true), t: () => closeToc(true)};
+    if (keysHere[ev.key] && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); ev.stopPropagation(); keysHere[ev.key](); }
+  });
+  tocButton.onclick = () => toc.classList.contains('open') ? closeToc(true) : openToc();
+  document.addEventListener('click', ev => { if (toc.classList.contains('open') && !toc.contains(ev.target) && !tocButton.contains(ev.target)) closeToc(false); });
   box('k3-back').onclick = close;
 
   /* ================================================================ the story: the work as a list */
@@ -1042,7 +1138,7 @@ SCRIPT = r"""
     return `<div class="srow" role="treeitem" aria-level="${row.depth + 1}"${row.kids ? ` aria-expanded="${row.open}"` : ''} tabindex="-1" `
       + `data-key="${esc(row.key)}" data-id="${esc(row.id)}" style="--d:${row.depth}">`
       + `<span class="tw" aria-hidden="true">${row.kids ? '▸' : ''}</span>`
-      + `<span class="sline"><span class="sid" title="${esc(kindTip(n))}">${esc(n.id)}</span>${chip(n)}<span class="stitle">${esc(n.title)}</span></span>`
+      + `<span class="sline"><span class="sid ${kc(n)}" title="${esc(kindTip(n))}">${esc(n.id)}</span>${chip(n)}<span class="stitle">${esc(n.title)}</span></span>`
       + `<span class="sside">${side(n, row)}</span><span class="smeta">${row.key.startsWith('most:') ? (decides[n.id] ? '<span><b>' + esc(withoutIt(n.id)) + '</b></span>' : '') : meta(n, row)}</span></div>`;
   }
   const rowElement = key => tree.querySelector(`.srow[data-key="${CSS.escape(key)}"]`);
@@ -1120,7 +1216,7 @@ SCRIPT = r"""
     const n = byId[id], path = trailOf(id);
     const steps = path.slice(0, -1).map(step => `<button type="button" data-go="${esc(step)}" title="${esc(byId[step].title)} (u goes up)">${esc(step)}</button><span>›</span>`).join('');
     const tag = n.kind === 'hypothesis' || n.kind === 'premise' || n.kind === 'result' || isAction(n.kind);
-    return `<span class="trail">${steps}<span class="here" title="${esc(kindTip(n))}">${esc(n.id)}</span>${tag ? chip(n) : ''}<span title="${esc(kindTip(n))}">${esc(n.kind)}</span></span>`;
+    return `<span class="trail">${steps}<span class="here sid ${kc(n)}" title="${esc(kindTip(n))}">${esc(n.id)}</span>${tag ? chip(n) : ''}<span title="${esc(kindTip(n))}">${esc(n.kind)}</span></span>`;
   }
   function up(to) {
     const key = keyFor(reading || selected), path = trailOf(reading || selected), target = to || path[path.length - 2];
@@ -1214,7 +1310,7 @@ SCRIPT = r"""
     if (reading && at > 0) text = `${reading} · passage ${at} of ${blocks.length - 1}: c leaves a note on it`;
     bar.querySelector('.what').textContent = text;
     bar.querySelector('.keys').innerHTML = reading
-      ? '<kbd>j</kbd><kbd>k</kbd> passages <kbd>c</kbd> note <kbd>C</kbd> reply <kbd>i</kbd> links <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>u</kbd> up <kbd>Esc</kbd> back <kbd>?</kbd> keys'
+      ? '<kbd>j</kbd><kbd>k</kbd> passages <kbd>c</kbd> note <kbd>C</kbd> reply <kbd>t</kbd> contents <kbd>i</kbd> links <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>u</kbd> up <kbd>Esc</kbd> back <kbd>?</kbd> keys'
       : view === 'story'
       ? '<kbd>↑</kbd><kbd>↓</kbd> lines <kbd>→</kbd><kbd>←</kbd> open, close <kbd>Enter</kbd> read <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>v</kbd> graph <kbd>?</kbd> keys'
       : '<kbd>←</kbd><kbd>→</kbd> links <kbd>↑</kbd><kbd>↓</kbd> lane <kbd>Enter</kbd> read <kbd>1</kbd>…<kbd>5</kbd> grade <kbd>v</kbd> story <kbd>?</kbd> keys';
@@ -1266,6 +1362,7 @@ SCRIPT = r"""
       case 'r': if (reading) compose('reject', 0, ''); else if (selected) { open(selected, {push: true}); compose('reject', 0, ''); } else toast('Select a node first.'); break;
       case 'c': if (reading) noteHere(); else if (selected) { open(selected, {push: true}); compose('comment', 0, ''); } else toast('Select a node first.'); break;
       case 'C': if (reading) replyHere(); else handled = false; break;
+      case 't': if (reading) openToc(); else handled = false; break;
       case 'i': if (reading) { const first = facts.querySelector('a.lk'); if (first) { first.focus(); first.scrollIntoView({block: 'nearest'}); } else toast('Nothing linked to this node yet.'); } else handled = false; break;
       case 'g': goPending = Date.now(); break;
       default: handled = false;
@@ -1344,8 +1441,11 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
         + "</div>"
         "<div class='read' id='k3-read' hidden role='region' aria-label='The node'>"
         "<div class='readbar'><button type='button' id='k3-back' title='Esc'>← Back</button>"
+        "<button type='button' id='k3-toc-button' class='tocbtn' aria-expanded='false' aria-controls='k3-toc' "
+        "title='The sections of this node (t)'>Contents <kbd class='hint'>t</kbd></button>"
         "<span class='where' id='k3-where'></span><div class='levels' id='k3-rate'></div></div>"
-        "<div class='scroll' id='k3-scroll'><div class='page'><article class='md' id='k3-text' tabindex='-1'></article>"
+        "<div class='scroll' id='k3-scroll'><div class='page'><nav class='toc' id='k3-toc' aria-label='Contents of the node'></nav>"
+        "<article class='md' id='k3-text' tabindex='-1'></article>"
         "<div class='side'><section class='facts' id='k3-facts' aria-label='What it is, its connections and objections'>"
         "</section><aside class='notes' id='k3-notes' aria-label='Notes'></aside></div></div></div>"
         "</div>"
@@ -1504,11 +1604,11 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "the arrow, or <kbd>→</kbd>) to see its tests and probes, and open those to see their results, with the caveats "
         "under what they qualify. Surveys and probes that test no hypothesis come after, and last what the work stands "
         "on: premises, decisions, terms and data.</p>"
-        "<ul><li>A <b>test</b> (solid blue tag) says how much of its plan is fixed (prediction, method, replicate "
+        "<ul><li>A <b>test</b> (solid green tag) says how much of its plan is fixed (prediction, method, replicate "
         "unit, smallest effect, error rate, data, rivals) and how a run now would count: <b>a priori</b> only when "
         "the plan was complete before any result on these data; <b>post hoc</b> when the plan was set or changed after "
         "results were seen; <b>exploratory</b> while the plan is incomplete.</li>"
-        "<li>A <b>probe</b> (dashed green tag) is exploratory; its line says how much of a plan it has. With the "
+        "<li>A <b>probe</b> (dashed olive tag) is exploratory; its line says how much of a plan it has. With the "
         "whole plan in place it can be promoted to a test.</li>"
         "<li>A <b>result</b> carries its label: <b>a priori</b> (dark), <b>post hoc</b> (orange) or "
         "<b>exploratory</b> (grey). Its line says what it supports or refutes, and, for example, <b>without it, H7 "
@@ -1541,6 +1641,10 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "their passage and the connections and objections follow the text. The bar on top shows the trail, such as "
         "H1 › E8 › R14: click a step, or press <kbd>u</kbd>, to go up. <kbd>Esc</kbd> or the browser's back button "
         "returns to where you were.</p>"
+        "<p><b>Contents</b> lists the sections of the node (for a result: asked, done, found, means, limits; the "
+        "details, the numbers recorded, the review, the files) and what is beside the text (connections, objections, "
+        "notes); the section you are reading is marked. On a wide screen it stays on the left; otherwise the "
+        "<i>Contents</i> button opens it, or <kbd>t</kbd>: <kbd>↓</kbd> <kbd>↑</kbd> choose, Enter goes there.</p>"
         "<h2>Notes</h2>"
         "<p>Click a passage (or move to it with <kbd>j</kbd> and <kbd>k</kbd>) and press <kbd>c</kbd> or the <b>+</b> "
         "beside it to leave a note on it; select a few words to leave a note on just those. A note on the title, or "
