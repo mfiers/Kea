@@ -39,6 +39,11 @@ https://sandbox.orcid.org for testing). Without a client the hub has no ORCID si
     kea hub users approve <orcid> [reviewer] [--project <name>|*]
     kea hub users role <orcid> <role> [--project <name>|*]
     kea hub users block <orcid>
+    kea hub users role <orcid> <role>|none --graph <name>     a role on a Kea graph (Kea 1.57)
+
+Kea graphs (Kea 1.57): access to each graph in kea3.yaml is per ORCID iD, in users.json ``graphs`` ({graph: role});
+project roles and roles["*"] give none (except a graph's legacy ``project``/``role`` rule, kea3link.graph_role). The
+graph's director gives and takes roles on its Access page (/g/<graph>/access), the administrator with the command.
 """
 from __future__ import annotations
 
@@ -59,6 +64,11 @@ ORCID_ID = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
 ROLES = ("auditor", "reviewer", "pi", "director")
 OLD_ROLES = {"reader": "auditor", "commenter": "reviewer", "steerer": "pi", "owner": "director"}   # before 1.19
 ROLE_LABELS = {"auditor": "Auditor", "reviewer": "Reviewer", "pi": "PI", "director": "Director"}
+# what a role means in a Kea graph (Kea 1.57; users.json ``graphs``: {graph: role})
+GRAPH_ROLE_TEXT = {"auditor": "reads the graph and its conversations",
+                   "reviewer": "also rates nodes and leaves notes and rejects",
+                   "pi": "also works in the graph by chat: adds and changes nodes, runs reviews",
+                   "director": "everything a PI may, and decides who has access"}
 ROLE_TEXT = {"auditor": "reads the site and its comments; writes nothing",
              "reviewer": "reads, comments, tags and suggests edits",
              "pi": "also harvests the comments into the plan and asks Claude to implement it",
@@ -249,6 +259,80 @@ class Accounts:
             return ""
         roles = user.get("roles") or {}
         return normalise_role(roles.get(project) or roles.get("*") or "")
+
+    # ---- Kea graphs (Kea 1.57): a role per graph, given per ORCID iD by the graph's director or the administrator
+    def graph_role(self, orcid: str, graph: str) -> str:
+        """The role this account was given on a Kea graph ('' when none, not approved or blocked)."""
+        user = self.users().get(orcid) or {}
+        if user.get("status") != "approved":
+            return ""
+        return normalise_role((user.get("graphs") or {}).get(graph) or "")
+
+    def set_graph_role(self, orcid: str, graph: str, role: str, by: str = "") -> dict:
+        """Give an ORCID iD a role on a graph ('' takes it away). An iD that never signed in, or is still waiting,
+        is approved by this; a blocked one stays blocked (ValueError)."""
+        if not ORCID_ID.match(orcid):
+            raise ValueError(f"{orcid!r} is not an ORCID iD (0000-0000-0000-000X)")
+        role = normalise_role(role)
+        if role and role not in ROLES:
+            raise ValueError(f"role must be one of {', '.join(ROLES)}")
+        with _lock:
+            users = self.users()
+            user = users.setdefault(orcid, {"name": "", "roles": {}, "requested_at": _now(), "status": "pending"})
+            if user.get("status") == "blocked":
+                raise ValueError(f"{orcid} is blocked on this hub; only the hub's administrator can change that")
+            graphs = user.setdefault("graphs", {})
+            if role:
+                graphs[graph] = role
+                if user.get("status") != "approved":
+                    user["status"] = "approved"
+                    user["approved_at"], user["approved_by"] = _now(), by
+            else:
+                graphs.pop(graph, None)
+            if graph in user.get("graph_requested", []):
+                user["graph_requested"] = [name for name in user["graph_requested"] if name != graph]
+            self.save(users)
+            return user
+
+    def request_graph(self, orcid: str, graph: str) -> None:
+        """Remember that a signed-in account tried to open a graph it has no role on (its director sees it)."""
+        with _lock:
+            users = self.users()
+            user = users.get(orcid)
+            if user is None or graph in user.get("graph_requested", []):
+                return
+            user["graph_requested"] = sorted({*user.get("graph_requested", []), graph})
+            self.save(users)
+
+    def current_graph(self, orcid: str) -> str:
+        """The graph this account last opened (the voice link acts on it)."""
+        return str((self.users().get(orcid) or {}).get("graph") or "")
+
+    def set_current_graph(self, orcid: str, graph: str) -> None:
+        with _lock:
+            users = self.users()
+            user = users.get(orcid)
+            if user is None or user.get("graph") == graph:
+                return
+            user["graph"] = graph
+            self.save(users)
+
+    def graph_view(self, orcid: str, graph: str) -> str:
+        """The view this account last chose on a graph ('' for everything)."""
+        return str(((self.users().get(orcid) or {}).get("views") or {}).get(graph) or "")
+
+    def set_graph_view(self, orcid: str, graph: str, view: str) -> None:
+        with _lock:
+            users = self.users()
+            user = users.get(orcid)
+            if user is None or ((user.get("views") or {}).get(graph) or "") == view:
+                return
+            views = user.setdefault("views", {})
+            if view:
+                views[graph] = view
+            else:
+                views.pop(graph, None)
+            self.save(users)
 
     def account(self, cookie: str, project: str) -> dict | None:
         """The signed-in reader of a project site from its session cookie: {orcid, name, role} or None."""

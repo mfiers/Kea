@@ -461,7 +461,9 @@ TOOLS = [
 ]
 
 INSTRUCTIONS = (
-    "The lab's work is in Kea's research graph (the kea3_* tools below). The projects of list_projects and kea2_* "
+    "The lab's work is in Kea's research graphs (the kea3_* tools below). A hub can hold several graphs; the kea3_* "
+    "tools act on the person's current one, which list_projects names; overview with a graph's name as project makes "
+    "that graph the current one (only when the person asks for that graph). The projects of list_projects and kea2_* "
     "are earlier ones, mostly archived: an archived project can be read, not changed. "
     "Kea project sites: a research project as linked pages (experiment, questions, premises, hypotheses, steps, results, "
     "conclusions, caveats, decisions). Pages are named by number (Q1, H2, S3, R1). The person is often listening "
@@ -498,6 +500,26 @@ class Server:
 
     def projects(self) -> list[str]:
         return [name for name in self.hub.names() if accounts.rank(self.role(name)) >= accounts.rank("auditor")]
+
+    # ---- Kea graphs (kea3link.py; several since Kea 1.57)
+    def graph_role(self, config: dict) -> str:
+        return kea3link.graph_role(self.hub, self.book, config, str(self.link.get("orcid") or ""), self.role)
+
+    def graphs(self) -> list[dict]:
+        """The graphs this link's person may open, in kea3.yaml's order."""
+        return [config for config in kea3link.graphs(self.hub).values()
+                if accounts.rank(self.graph_role(config)) >= accounts.rank("auditor")]
+
+    def current_graph(self) -> dict | None:
+        """The graph the kea3_* tools act on: the one the person last opened (on the page or by overview), else the
+        first they may open."""
+        mine = self.graphs()
+        chosen = self.book.current_graph(self.link["orcid"]) if self.link.get("orcid") else ""
+        return next((config for config in mine if config["name"] == chosen), mine[0] if mine else None)
+
+    def set_current_graph(self, name: str) -> None:
+        if self.link.get("orcid"):
+            self.book.set_current_graph(self.link["orcid"], name)
 
     def project(self, name: str) -> Project:
         if name not in self.projects():
@@ -541,7 +563,13 @@ class Server:
         return "\n".join(lines or ["no projects"]) + f"\nThis link {sign}."
 
     def tool_overview(self, args: dict) -> str:
-        project = self.project(_project_arg(args))
+        name = _project_arg(args)
+        if name not in self.projects() and name in {config["name"] for config in self.graphs()}:
+            try:                                      # a Kea graph: make it the current one (Kea 1.57)
+                return kea3link.switch(self, name)
+            except kea3link.Refusal as refusal:
+                raise ToolError(str(refusal)) from None
+        project = self.project(name)
         nodes = list(project.nodes.values())
         current = cycle.state(project.cycle_path)
         out = []

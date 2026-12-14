@@ -55,6 +55,7 @@
 ## Archived sites (since 1.56.0, 2026-12-13)
 
 - Kea3 is now simply Kea. Its graph is keahub.eu's front page. On the hub and in what readers see, say "Kea", not "Kea3". The `kea3_*` MCP tool names and the kea3 repository keep their names; a phone chat keeps its first tool list.
+- Several graphs since 1.57.0: `kea3.yaml` lists them (`graphs:`), each at `/g/<name>/`, each with its own Kea3 service. Access is per ORCID iD per graph (users.json `graphs`), set by the graph's director on its Access page or with `kea hub users role … --graph`. Inside a graph, `#name` is a view and `@name` a person; `@kea` is this development session: read `kea3 mentions kea` (on the Kea3 store) for what people wrote to it.
 - The Kea 1 sites on keahub (kea, s100, blood2brain, trajectories) and the Kea2 snapshot are archived (`kea hub archive <name>`): read only, kept at their addresses, never upgraded or rebuilt. The rules above about `kea publish`, harvests and cycles no longer apply to this project. The hub refuses them. `make site` still builds locally. The change entries in `doc/_changes/` and the git tags are the release record.
 
 ## Kea's own version numbers

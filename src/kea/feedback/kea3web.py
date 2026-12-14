@@ -54,6 +54,10 @@ padding:8px 16px;background:#fff;border-bottom:1px solid var(--line);z-index:7;f
 .k3 .k3bar h1{font-size:17px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30ch}
 .k3 .k3bar input[type=search]{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;min-width:240px;background:#fff}
 .k3 .k3bar .spacer{flex:1}
+.k3 .k3bar select{font:inherit;font-size:13.5px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;max-width:200px}
+.k3.ro .acts,.k3.ro .selnote{display:none!important}
+.k3 a.mk-tag{color:#1f5fa8;text-decoration:none;font-weight:500}.k3 a.mk-tag:hover{text-decoration:underline}
+.k3 .mk-at{color:#6a3d9a;font-weight:500}.k3 .mk-at.me{background:#efe6f7;border-radius:3px;padding:0 2px}
 .k3 .k3bar a.button{display:inline-block;font-size:13.5px;padding:5px 11px;border:1px solid var(--line);border-radius:6px;
 background:#fff;color:var(--fg);text-decoration:none}
 .k3 .k3bar .short{display:none}
@@ -430,8 +434,56 @@ def sent_text(kind: str, node: str, level, anchored: bool = False, reply: bool =
             if anchored else "Note sent. Claude takes it up in the next conversation.")
 
 
-def form_token(hub_accounts, orcid: str) -> str:
-    return hub_accounts.token("kea3form", FORM_SECONDS, orcid=orcid)
+def form_token(hub_accounts, orcid: str, graph: str = "") -> str:
+    return hub_accounts.token("kea3form", FORM_SECONDS, orcid=orcid, graph=graph)
+
+
+def handles_of(name: str) -> list[str]:
+    """The @handles that reach a person: first name and full name joined by hyphens (as Kea3's marks.handles_of)."""
+    import re
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode()
+    full = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
+    return sorted({full, full.split("-")[0]} - {""}) if full else []
+
+
+def for_you(graph: dict, person: str) -> list[dict]:
+    """What mentions the reader: notes not taken up yet that name them, and nodes whose text names them."""
+    mine = set(handles_of(person))
+    rows = []
+    for node in graph.get("nodes") or []:
+        said = [item for item in node.get("comments") or [] if mine & set(item.get("mentions") or []) and not item.get("handled")]
+        if said:
+            last = said[-1]
+            rows.append({"id": node["id"], "title": node.get("title") or "",
+                         "why": f"{last.get('person')}: {last.get('text')}" + (f" (+{len(said) - 1})" if len(said) > 1 else "")})
+        elif mine & set(node.get("mentions") or []):
+            rows.append({"id": node["id"], "title": node.get("title") or "", "why": "the text mentions you"})
+    return rows
+
+
+# kinds shown in a view next to its own nodes when they link to them: what the work stands on (shared, so not in the
+# view themselves) and entities
+CONTEXT_KINDS = {"premise", "decision", "term"}
+
+
+def in_view(graph: dict, view: str) -> dict:
+    """The graph seen through one view (Kea 1.57, Kea3 0.8): the nodes in it (a subview a/b is in a), and the premises,
+    decisions, terms and entities they link to; links between those; Needs a look within them. Only a filter."""
+    view = str(view or "").strip("/ ")
+    if not view:
+        return graph
+    nodes = graph.get("nodes") or []
+    inside = {node["id"] for node in nodes
+              if any(item == view or str(item).startswith(view + "/") for item in node.get("views") or [])}
+    edges = graph.get("edges") or []
+    context_ok = {node["id"] for node in nodes if node.get("entity") or node.get("kind") in CONTEXT_KINDS}
+    context = {other for edge in edges for one, other in ((edge["source"], edge["target"]), (edge["target"], edge["source"]))
+               if one in inside and other in context_ok}
+    keep = inside | context
+    return {**graph, "nodes": [node for node in nodes if node["id"] in keep],
+            "edges": [edge for edge in edges if edge["source"] in keep and edge["target"] in keep],
+            "attention": [item for item in graph.get("attention") or [] if item.get("id") in keep], "view": view}
 
 
 def _json_for_script(value) -> str:
@@ -460,6 +512,9 @@ SCRIPT = r"""
   const DATA = JSON.parse(document.getElementById('kea3-data').textContent);
   const CONF = JSON.parse(document.getElementById('kea3-conf').textContent);
   const LANES = CONF.lanes, COLOURS = CONF.colours, EDGES = CONF.edges, LEVELS = CONF.levels;
+  const graphChoice = document.getElementById('k3-graph'), viewChoice = document.getElementById('k3-view');
+  if (graphChoice) graphChoice.onchange = () => { location.href = '/g/' + encodeURIComponent(graphChoice.value) + '/'; };
+  if (viewChoice) viewChoice.onchange = () => { location.href = CONF.base + '/?view=' + encodeURIComponent(viewChoice.value) + location.hash; };
   const kindOf = n => n.entity ? 'entity' : n.kind;
   const byId = Object.fromEntries(DATA.nodes.map(n => [n.id, n]));
   const STAND = {supported: '✓ ', refuted: '✗ ', contested: '≠ '};
@@ -514,12 +569,26 @@ SCRIPT = r"""
   /* ================================================================ the reading view */
   const reader = box('k3-read'), article = box('k3-text'), notes = box('k3-notes'), scroller = box('k3-scroll'), facts = box('k3-facts');
   let reading = null, blocks = [], at = -1, composing = null, pushed = false;
+  /* #views and @people (Kea 1.57, Kea3 0.9): a #view opens that view, an @mention of the reader stands out */
+  const MY = CONF.handles || [], RESERVED = DATA.reserved || {};
+  function marks(s) {
+    return String(s).replace(/(?<![\w&\/#(\[\]@])#([a-z][a-z0-9_-]*(?:\/[a-z0-9_-]+)*)/gi, (m, v) =>
+        `<a class="mk-tag" href="${CONF.base}/?view=${encodeURIComponent(v.toLowerCase())}" title="Show the view">${m}</a>`)
+      .replace(/(?<![\w@.#\/])@([a-z][a-z0-9_-]*)/gi, (m, h) => { const key = h.toLowerCase();
+        return `<span class="mk-at${MY.includes(key) ? ' me' : ''}" title="${esc(RESERVED[key] || (MY.includes(key) ? 'you' : 'a person'))}">${m}</span>`; });
+  }
+  function marksHtml(html) {          // marks in text, never inside a link, code or a tag
+    let skip = 0;
+    return html.split(/(<[^>]+>)/).map(part => {
+      if (part.startsWith('<')) { if (/^<(a|code|pre)\b/i.test(part)) skip++; else if (/^<\/(a|code|pre)>/i.test(part)) skip = Math.max(0, skip - 1); return part; }
+      return skip ? part : marks(part); }).join('');
+  }
   function renderMarkdown(text) {
     const safe = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;');    // no HTML from node texts
     if (typeof marked === 'undefined') return '<pre style="white-space:pre-wrap">' + safe + '</pre>';
     const renderer = new marked.Renderer();
     renderer.link = (href, title, text) => /^(#|https?:)/.test(href || '') ? `<a href="${esc(href)}">${text}</a>` : text;
-    return marked.parse(safe, {renderer, gfm: true, breaks: false});
+    return marksHtml(marked.parse(safe, {renderer, gfm: true, breaks: false}));
   }
   const kilo = b => b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? Math.round(b / 1e3) + ' kB' : b + ' bytes';
   function filesHtml(n) {
@@ -529,7 +598,7 @@ SCRIPT = r"""
       const cap = `<b>${esc(a.id)}</b> ${esc(a.name)}${a.version > 1 ? ' (version ' + a.version + ')' : ''}${a.description ? ': ' + esc(a.description) : ''}`;
       if (a.status === 'held') return `<p class="file">${cap} <small>held for a person's check: ${esc(a.reason)}</small></p>`;
       if (!a.stored) return `<p class="file">${cap} <small>${a.size ? kilo(a.size) + ', ' : ''}kept at ${esc(a.location)}</small></p>`;
-      const url = '/kea3/file/' + encodeURIComponent(a.id);
+      const url = CONF.base + '/file/' + encodeURIComponent(a.id);
       if (a.inline) return `<figure><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(a.name)}" loading="lazy"></a><figcaption>${cap}</figcaption></figure>`;
       return `<p class="file"><a href="${url}">${cap}</a> <small>${kilo(a.size)}</small></p>`;
     }).join('') + '</div>';
@@ -636,6 +705,8 @@ SCRIPT = r"""
   }
   function rateBar(n) {
     const stance = mine(n), p = people(n);
+    if (!CONF.canReact) { const others = p.stances.map(s => s.kind === 'reject' ? esc(s.person) + ' rejects' : esc(s.person) + ' ' + s.level).join(', ');
+      box('k3-rate').innerHTML = '<span class="q">You can read this graph.</span>' + (others ? `<span class="people">${others}</span>` : ''); return; }
     const levels = [1, 2, 3, 4, 5].map(level => `<button type="button" data-level="${level}" class="${stance && stance.kind === 'support' && stance.level === level ? 'on' : ''}" title="${esc(LEVELS[level])} (key ${level})" aria-label="${level}: ${esc(LEVELS[level])}">${level}${level === 1 ? '<span class="long"> maybe</span>' : level === 5 ? '<span class="long"> certain</span>' : ''}</button>`).join('');
     const others = p.stances.filter(s => s.person !== CONF.me).map(s => s.kind === 'reject' ? esc(s.person) + ' rejects' : esc(s.person) + ' ' + s.level).join(', ');
     box('k3-rate').innerHTML = `<span class="q">${stance ? (stance.kind === 'reject' ? 'You reject this.' : `You: ${stance.level} (${esc(LEVELS[stance.level])}).`) : 'How sure are you?'}</span>${levels}<span class="sep"></span>`
@@ -674,7 +745,7 @@ SCRIPT = r"""
     const replies = {};
     all.forEach(c => { const root = rootOf(c); if (root !== c.id) (replies[root] = replies[root] || []).push(c); });
     const thread = root => (replies[root] || []).map(c => `<div class="reply"><div><span class="who">${esc(c.person)}</span><span class="when">${when(c.time)}</span></div>`
-      + `<p>${esc(c.text)}</p><div class="state">${c.handled ? 'Taken up: ' + esc(c.handled) : 'Waiting for Claude.'}</div></div>`).join('');
+      + `<p>${marks(esc(c.text))}</p><div class="state">${c.handled ? 'Taken up: ' + esc(c.handled) : 'Waiting for Claude.'}</div></div>`).join('');
     const answer = root => root ? `<div class="acts"><button type="button" class="linkish" data-reply="${root}" title="Reply (Shift+c)">Reply</button></div>` : '';
     rejects.forEach(s => list.push({kind: 'reject', block: 0, thread: s.id || null, html:
       `<div><span class="who">${esc(s.person)}</span> rejects this<span class="when">${when(s.time)}</span></div><p>${esc(s.text || '')}</p>`
@@ -682,7 +753,7 @@ SCRIPT = r"""
     all.filter(c => rootOf(c) === c.id).forEach(c => { const block = blockOf(c.anchor);
       const quote = c.anchor && (block < 0 || !wholePassage(blocks[block], c.anchor)) ? `<div class="quote">“${esc(cut(c.anchor, 160))}”</div>` : '';
       list.push({kind: c.anchor ? 'note' : 'node', block, anchor: c.anchor, id: c.id, thread: c.id, person: c.person, html:
-        `<div><span class="who">${esc(c.person)}</span>${c.anchor ? '' : ' on the whole node'}<span class="when">${when(c.time)}</span></div>${quote}<p>${esc(c.text)}</p>`
+        `<div><span class="who">${esc(c.person)}</span>${c.anchor ? '' : ' on the whole node'}<span class="when">${when(c.time)}</span></div>${quote}<p>${marks(esc(c.text))}</p>`
         + `<div class="state">${c.handled ? 'Taken up: ' + esc(c.handled) : 'Waiting for Claude.'}</div>` + thread(c.id) + answer(c.id)}); });
     return list;
   }
@@ -760,6 +831,7 @@ SCRIPT = r"""
     return compose('comment', at, norm(blocks[at].textContent).slice(0, 400));
   }
   function compose(kind, block, anchor, replyTo = null) {
+    if (!CONF.canReact) { toast('You can read this graph; its director can let you rate and leave notes.'); return; }
     if (!reading) return;
     hideSelectionButton();
     const same = composing && composing.kind === kind && composing.block === block && composing.replyTo === replyTo;
@@ -793,10 +865,11 @@ SCRIPT = r"""
     else if (answer) { const out = box('k3-sent'); if (out) { out.textContent = answer.text; out.style.color = '#9b1c1c'; } }
   }
   async function react(kind, {level = null, text = '', anchor = '', replyTo = null} = {}) {
+    if (!CONF.canReact) { toast('You can read this graph; its director can let you rate and leave notes.'); return null; }
     const id = reading || selected; if (!id) { toast('Select a node first.'); return null; }
     let answer;
     try {
-      const reply = await fetch('/kea3/react', {method: 'POST', headers: {'content-type': 'application/json'},
+      const reply = await fetch(CONF.base + '/react', {method: 'POST', headers: {'content-type': 'application/json'},
         body: JSON.stringify({token: CONF.token, node: id, kind, level, text, anchor, reply_to: replyTo || null})});
       answer = await reply.json();
     } catch (error) { answer = {ok: false, text: 'Not sent: the hub could not be reached.'}; }
@@ -819,7 +892,7 @@ SCRIPT = r"""
   const selectionButton = box('k3-selnote');
   function hideSelectionButton() { selectionButton.hidden = true; }
   document.addEventListener('selectionchange', () => {
-    if (!reading) return hideSelectionButton();
+    if (!reading || !CONF.canReact) return hideSelectionButton();
     const chosen = selectedWords(); if (!chosen) return hideSelectionButton();
     const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
     selectionButton.hidden = false;
@@ -1480,7 +1553,7 @@ SCRIPT = r"""
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target instanceof Element && ev.target.closest('a, button, tr.row')) return;
     if (!keys.hidden) { if (ev.key === 'Escape' || ev.key === '?') { ev.preventDefault(); toggleKeys(false); } return; }
     if (Date.now() - goPending < 1500) { goPending = 0;
-      const to = {a: '/archive', k: '/kea3/help', c: '/kea3/chats'}[ev.key]; if (to) { ev.preventDefault(); location.href = to; }
+      const to = {a: '/archive', k: '/kea3/help', c: CONF.base + '/chats'}[ev.key]; if (to) { ev.preventDefault(); location.href = to; }
       return; }
     const onTab = ev.target instanceof Element && ev.target.closest('.tabs');
     if (onTab && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) { ev.preventDefault(); setView(ev.key === 'ArrowLeft' ? 'claims' : 'story', {quiet: true});
@@ -1520,7 +1593,9 @@ SCRIPT = r"""
     else if (moving) bump(reading ? article : view === 'story' ? story : claimsView);
   });
 
-  document.querySelectorAll('#k3-attn tr.row').forEach(r => {
+  const forYou = box('k3-mine');
+  if (forYou) box('k3-mine-button').onclick = () => { forYou.hidden = !forYou.hidden; box('k3-mine-button').setAttribute('aria-expanded', String(!forYou.hidden)); };
+  document.querySelectorAll('#k3-attn tr.row, #k3-mine tr.row').forEach(r => {
     r.onclick = () => open(r.dataset.id, {push: true});
     r.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(r.dataset.id, {push: true}); } }; });
   const hidden = () => { pushed = false; reader.hidden = true; reading = null; composing = null; hideSelectionButton(); closeToc(false); };
@@ -1540,26 +1615,52 @@ SCRIPT = r"""
 """
 
 
-def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign_out_url: str) -> str:
-    """The graph page: the graph full screen, the reading view with notes in the margin, keys everywhere."""
-    right = (f"<a class='wide' href='/kea3/chats'>Conversations</a><a class='wide' href='/kea3/help'>Help</a>"
-             f"<a class='wide' href='/archive'>Archive</a><span class='who'>{_esc(person)}</span>"
+def _view_options(views: list[str], current: str) -> str:
+    """The view menu: everything, then each view with its subviews under it."""
+    options = [f"<option value=''{' selected' if not current else ''}>All work</option>"]
+    for view in views:
+        depth = view.count("/")
+        label = ("\u2003" * depth) + "#" + view
+        options.append(f"<option value='{_esc(view)}'{' selected' if view == current else ''}>{_esc(label)}</option>")
+    return "".join(options)
+
+
+def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign_out_url: str, base: str = "/g/lab",
+         graph_title: str = "", role: str = "pi", graphs: list[dict] | None = None, view: str = "") -> str:
+    """A graph's page (/g/<name>/): claims, story and the reading view with notes in the margin, keys everywhere.
+    With several graphs a menu switches between those the person may open; with views a menu filters to one (Kea 1.57).
+    An auditor reads only: no rating, notes or rejects."""
+    right = (f"<a class='wide' href='{base}/chats'>Conversations</a><a class='wide' href='/kea3/help'>Help</a>"
+             + (f"<a class='wide' href='{base}/access'>Access</a>" if role == "director" else "")
+             + f"<a class='wide' href='/archive'>Archive</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
     nodes = graph.get("nodes") or []
     reasoning = [node for node in nodes if not node.get("entity")]
-    name = str(graph.get("name") or "Kea")
+    name = graph_title or str(graph.get("name") or "Kea")
+    can_react = role in ("reviewer", "pi", "director")
+    current = base.rsplit("/", 1)[-1]
+    graph_menu = ("<select id='k3-graph' aria-label='Graph'>" + "".join(
+        f"<option value='{_esc(item['name'])}'{' selected' if item['name'] == current else ''}>{_esc(item['title'])}</option>"
+        for item in graphs) + "</select>") if graphs and len(graphs) > 1 else ""
+    views = [str(item) for item in graph.get("views") or []]
+    yours = for_you(graph, person)
+    your_rows = "".join(f"<tr class='row' tabindex='0' data-id='{_esc(item['id'])}'><td><b>{_esc(item['id'])}</b> "
+                        f"{_esc(item['title'])}</td><td class='why'>{_esc(item['why'])}</td></tr>" for item in yours)
+    view_menu = (f"<select id='k3-view' aria-label='View' title='Show one view of the graph'>{_view_options(views, view)}"
+                 "</select>") if views else ""
     attention = graph.get("attention") or []
     chats = graph.get("conversations") or []
     rows = "".join(f"<tr class='row' tabindex='0' data-id='{_esc(item.get('id'))}'><td><b>{_esc(item.get('id'))}</b> "
                    f"{_esc(item.get('title'))}</td><td class='why'>{_esc('; '.join(item.get('reasons') or []))}</td></tr>"
                    for item in attention)
     conf = {"lanes": LANES, "colours": COLOURS, "edges": EDGE_COLOURS, "levels": LEVEL_WORDS, "token": token, "me": person,
+            "base": base, "canReact": can_react, "view": view, "handles": handles_of(person),
             "kinds": {kind: {"letter": letter, "meaning": meaning} for kind, (letter, meaning) in KIND_INFO.items()}}
     counts = _story_counts(nodes)
     body = (
-        "<div class='k3'>"
-        f"<div class='k3bar'><h1 title='{len(reasoning)} nodes and {len(graph.get('edges') or [])} links, written for a "
-        f"{_esc(graph.get('audience') or 'reader')}'>{_esc(name)}</h1>"
+        f"<div class='k3{'' if can_react else ' ro'}'>"
+        f"<div class='k3bar'>{graph_menu if graph_menu else ''}<h1{' hidden' if graph_menu else ''} title='{len(reasoning)} nodes and {len(graph.get('edges') or [])} links, written for a "
+        f"{_esc(graph.get('audience') or 'reader')}'>{_esc(name)}</h1>{view_menu}"
         "<div class='tabs' role='tablist' aria-label='View'>"
         "<button type='button' role='tab' data-view='claims' aria-selected='true' title='Each hypothesis and its evidence (v)'>Claims</button>"
         "<button type='button' role='tab' data-view='story' aria-selected='false' title='Everything, as a list (v)'>Story</button>"
@@ -1568,7 +1669,9 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
         "<span class='spacer'></span>"
         f"<button id='k3-attn-button' type='button' aria-expanded='false' aria-label='Needs a look: {len(attention)}'>"
         f"<span class='long'>Needs a look · </span><span class='short'>⚑ </span>{len(attention)} <kbd class='hint'>l</kbd></button>"
-        f"<a class='button wide' href='/kea3/chats'>Conversations · {len(chats)}</a></div>"
+        + (f"<button id='k3-mine-button' type='button' aria-expanded='false' title='Notes and nodes that mention you'>"
+           f"@ For you · {len(yours)}</button>" if yours else "")
+        + f"<a class='button wide' href='{base}/chats'>Conversations · {len(chats)}</a></div>"
         "<div class='storyview' id='k3-claims' role='region' aria-label='Claims'><div class='tree'>"
         f"<p class='lede'>{counts}</p>"
         "<div id='k3-board' role='list' aria-label='Hypotheses, rivals together'></div>"
@@ -1584,7 +1687,9 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
         "<div class='attn' id='k3-attn' hidden><h2>Needs a look <kbd>n</kbd> <kbd>p</kbd></h2>"
         + (f"<table class='att'><tbody>{rows}</tbody></table>" if rows else "<p class='empty'>Nothing needs a look.</p>")
         + "</div>"
-        "<div class='read' id='k3-read' hidden role='region' aria-label='The node'>"
+        + (f"<div class='attn' id='k3-mine' hidden><h2>For you</h2><table class='att'><tbody>{your_rows}</tbody></table></div>"
+           if yours else "")
+        + "<div class='read' id='k3-read' hidden role='region' aria-label='The node'>"
         "<div class='readbar'><button type='button' id='k3-back' title='Esc'>← Back</button>"
         "<button type='button' id='k3-toc-button' class='tocbtn' aria-expanded='false' aria-controls='k3-toc' "
         "title='The sections of this node (t)'>Contents <kbd class='hint'>t</kbd></button>"
@@ -1637,13 +1742,14 @@ def _counts(item: dict) -> str:
     return shown + (" · taken up" if item.get("taken_up") else "")
 
 
-def conversations_page(hub_title: str, domain: str, person: str, graph: dict, sign_out_url: str) -> str:
-    """https://<domain>/kea3/chats: the conversations the chat agent saved, and how much of each the graph holds."""
-    right = (f"<a href='/'>Claims</a><a href='/kea3/help'>Help</a><span class='who'>{_esc(person)}</span>"
+def conversations_page(hub_title: str, domain: str, person: str, graph: dict, sign_out_url: str,
+                       base: str = "/g/lab") -> str:
+    """/g/<name>/chats: the conversations the chat agent saved, and how much of each the graph holds."""
+    right = (f"<a href='{base}/'>Claims</a><a href='/kea3/help'>Help</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
     chats = graph.get("conversations") or []
     rows = "".join(
-        f"<tr><td><a href='/kea3/chat/{_esc(item.get('id'))}'>{_esc(item.get('title'))}</a></td><td>{_esc(item.get('person'))}</td>"
+        f"<tr><td><a href='{base}/chat/{_esc(item.get('id'))}'>{_esc(item.get('title'))}</a></td><td>{_esc(item.get('person'))}</td>"
         f"<td class='n'>{_esc(str(item.get('started') or '')[:10])}</td>"
         f"<td class='n'>{int(item.get('characters') or 0) // 1000 or '<1'} k characters</td><td>{_counts(item)}</td></tr>"
         for item in chats)
@@ -1665,7 +1771,7 @@ CHAT_SCRIPT = r"""
   const CHAT = JSON.parse(document.getElementById('kea3-chat').textContent);
   const safe = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const renderer = typeof marked === 'undefined' ? null : new marked.Renderer();
-  if (renderer) renderer.link = (href, title, text) => /^#/.test(href || '') ? `<a href="/${href}">${text}</a>`
+  if (renderer) renderer.link = (href, title, text) => /^#/.test(href || '') ? `<a href="${CHAT.base}/${href}">${text}</a>`
                                          : /^https?:/.test(href || '') ? `<a href="${safe(href).replace(/"/g, '&quot;')}">${text}</a>` : text;
   document.getElementById('k3-log').innerHTML = renderer ? marked.parse(safe(CHAT.text), {renderer, gfm: true, breaks: true})
                                                          : '<pre style="white-space:pre-wrap">' + safe(CHAT.text) + '</pre>';
@@ -1673,9 +1779,10 @@ CHAT_SCRIPT = r"""
 """
 
 
-def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign_out_url: str) -> str:
-    """https://<domain>/kea3/chat/<id>: one saved conversation, with the capture check beside it."""
-    right = (f"<a href='/kea3/chats'>Conversations</a><a href='/'>Claims</a><span class='who'>{_esc(person)}</span>"
+def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign_out_url: str,
+                      base: str = "/g/lab") -> str:
+    """/g/<name>/chat/<id>: one saved conversation, with the capture check beside it."""
+    right = (f"<a href='{base}/chats'>Conversations</a><a href='{base}/'>Claims</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
     capture = chat.get("capture") or {}
     status = str(chat.get("capture_status") or "")
@@ -1688,7 +1795,7 @@ def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign
         items = "".join(
             f"<div class='point'><div>{_esc(point.get('said'))}</div><div class='meta'>{_esc(point.get('who') or '')}"
             f"{' · ' + _esc(point.get('kind')) if point.get('kind') else ''}"
-            + "".join(f" · <a href='/#{_esc(node)}'>{_esc(node)}</a>" for node in point.get("nodes") or [])
+            + "".join(f" · <a href='{base}/#{_esc(node)}'>{_esc(node)}</a>" for node in point.get("nodes") or [])
             + "</div>" + (f"<div class='meta'>{_esc(point.get('note'))}</div>" if point.get("note") else "") + "</div>"
             for point in chosen)
         groups.append(f"<h2 class='v-{verdict}'>{_esc(VERDICT_WORDS[verdict])} · {len(chosen)}</h2>{items}")
@@ -1703,7 +1810,7 @@ def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign
         head = f"<p class='problem'>The check could not run: {_esc(str(capture.get('error') or '')[:300])}</p>"
     else:
         head = "<p class='empty'>Not checked yet" + ("" if chat.get("complete") else " (parts are still missing)") + ".</p>"
-    nodes = " ".join(f"<a href='/#{_esc(node)}'>{_esc(node)}</a>" for node in chat.get("nodes") or [])
+    nodes = " ".join(f"<a href='{base}/#{_esc(node)}'>{_esc(node)}</a>" for node in chat.get("nodes") or [])
     body = (
         "<div class='k3'><div class='chat'><div><h1 class='page'>" + _esc(chat.get("title")) + "</h1>"
         f"<p class='empty'>With {_esc(chat.get('person'))}, saved by {_esc(chat.get('saved_by'))} "
@@ -1711,7 +1818,7 @@ def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign
         + (f"; nodes: {nodes}" if nodes else "") + ". As written down by the chat agent, not a word-for-word recording.</p>"
         "<article class='md' id='k3-log'></article></div>"
         f"<aside class='points'><h2 style='margin-top:0'>Does the graph hold it?</h2>{head}{''.join(groups)}</aside></div></div>"
-        f"<script type='application/json' id='kea3-chat'>{_json_for_script({'text': chat.get('text') or ''})}</script>"
+        f"<script type='application/json' id='kea3-chat'>{_json_for_script({'text': chat.get('text') or '', 'base': base})}</script>"
         f"<script src='/kea3/marked.min.js'></script><script>{CHAT_SCRIPT}</script>")
     return _page(f"{chat.get('title') or 'Conversation'} · {hub_title}", hub_title, domain, right,
                  f"<style>{STYLE}</style>{body}")
@@ -1734,6 +1841,17 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "review that does not hold it back), a node is reviewed again once its objections are handled and it "
         "changed, and every node that much of "
         "the work rests on and that nobody has rated yet is listed under <i>Needs a look</i>.</p>"
+        "<h2 id='graphs'>Graphs, views and access</h2>"
+        "<p>A hub can hold several graphs, each with its own people. Who may open a graph is decided per person, by "
+        "their ORCID iD: an <b>auditor</b> reads it, a <b>reviewer</b> also rates nodes and leaves notes and rejects, "
+        "a <b>PI</b> also works in it by chat, and a <b>director</b> also decides who has access, on the graph's "
+        "<b>Access</b> page. With more than one graph, the menu at the top left switches; the chat works in the graph "
+        "you opened last.</p>"
+        "<p>One graph can hold the work of several people and projects. A <b>view</b> shows one of them: the nodes "
+        "put in it, everything made from them (a question's hypotheses, their tests, results, caveats and "
+        "objections), and the premises and terms they use. A subview (PIT under trajectories) is part of its view. "
+        "Ask Claude to put a line of work in a view. A view only changes what you see; it gives and takes no "
+        "access.</p>"
         "<h2 id='letters'>What the letters mean</h2>"
         "<p>Every node has an id: a letter for its kind and a number, such as H1 or W1.</p>"
         f"{letters_table()}"
@@ -1806,7 +1924,7 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "<p>Ask Claude to save the conversation (\"save this conversation\"); it also offers when a working "
         "conversation ends. Claude writes the exchange down as it has it, so it is close to, but not, a word-for-word "
         "recording. A fresh model then lists the scientific points that were said and checks each against the graph: "
-        "in the graph, partly, missing, or said differently. <a href='/kea3/chats'>Conversations</a> shows them; Claude "
+        "in the graph, partly, missing, or said differently. <b>Conversations</b> in the menu shows them; Claude "
         "takes up what is missing in the next conversation. This is how we see whether talking builds the graph "
         "well.</p>"
         f"<h2>Keys</h2><p>The pages work without a mouse, and on a phone by touch. The keys are those of Kea 1's graph "
@@ -1816,8 +1934,64 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
     return _page(f"Help · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
 
 
-def problem_page(hub_title: str, domain: str, person: str, text: str, sign_out_url: str) -> str:
+def problem_page(hub_title: str, domain: str, person: str, text: str, sign_out_url: str, plain: bool = False) -> str:
     right = f"<a href='/archive'>Archive</a><span class='who'>{_esc(person)}</span><a href='{_esc(sign_out_url)}'>Sign out</a>"
-    body = (f"<div class='k3'><div class='doc'><h1 class='page'>Kea</h1><p class='problem'>This cannot be shown now: "
-            f"{_esc(text)}.</p></div></div>")
+    said = f"<p>{_esc(text)}</p>" if plain else f"<p class='problem'>This cannot be shown now: {_esc(text)}.</p>"
+    body = f"<div class='k3'><div class='doc'><h1 class='page'>Kea</h1>{said}</div></div>"
     return _page(f"Kea · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
+
+
+ACCESS_ROLES = ("auditor", "reviewer", "pi", "director")
+ROLE_NAMES = {"auditor": "Auditor", "reviewer": "Reviewer", "pi": "PI", "director": "Director"}
+
+
+def _role_form(token: str, orcid: str, current: str, action: str, label: str = "Save", with_none: bool = True) -> str:
+    options = (["<option value='none'>No access</option>"] if with_none else []) + [
+        f"<option value='{role}'{' selected' if role == current else ''}>{ROLE_NAMES[role]}</option>" for role in ACCESS_ROLES]
+    return (f"<form method='post' action='{_esc(action)}' class='inline'><input type='hidden' name='token' value='{_esc(token)}'>"
+            f"<input type='hidden' name='orcid' value='{_esc(orcid)}'><select name='role' aria-label='Role'>{''.join(options)}"
+            f"</select> <button type='submit'>{_esc(label)}</button></form>")
+
+
+def access_page(hub_title: str, domain: str, person: str, config: dict, people: list[dict], waiting: list[dict],
+                token: str, me: str, banner: tuple[bool, str] | None, sign_out_url: str) -> str:
+    """/g/<name>/access (Kea 1.57): who may open the graph and what they may do, per ORCID iD, for its director."""
+    from kea.feedback.accounts import GRAPH_ROLE_TEXT
+    name = str(config["name"])
+    base = f"/g/{name}"
+    action = f"{base}/access"
+    title = str(config.get("title") or name)
+    right = (f"<a href='{base}/'>Claims</a><a href='/kea3/help#graphs'>Help</a><span class='who'>{_esc(person)}</span>"
+             f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
+    rows = []
+    for row in people:
+        who = _esc(row["name"] or row["orcid"])
+        how = "" if row["own"] else f" <span class='muted'>(through project {_esc(config.get('project'))})</span>"
+        control = ("<span class='muted'>you</span>" if row["orcid"] == me
+                   else _role_form(token, row["orcid"], row["role"] if row["own"] else "", action))
+        rows.append(f"<tr><td>{who}</td><td class='n'><a href='https://orcid.org/{_esc(row['orcid'])}'>{_esc(row['orcid'])}</a></td>"
+                    f"<td>{ROLE_NAMES.get(row['role'], _esc(row['role']))}{how}</td><td>{control}</td>"
+                    f"<td class='n'>{_esc(row['last_seen'])}</td></tr>")
+    asked = "".join(
+        f"<tr><td>{_esc(row['name'] or row['orcid'])}</td><td class='n'><a href='https://orcid.org/{_esc(row['orcid'])}'>"
+        f"{_esc(row['orcid'])}</a></td><td>{_role_form(token, row['orcid'], 'reviewer', action, 'Give', with_none=False)}</td></tr>"
+        for row in waiting)
+    note = (f"<p class='{'sent' if banner[0] else 'problem'}' role='status'>{_esc(banner[1])}</p>" if banner else "")
+    roles = "".join(f"<li><b>{ROLE_NAMES[role]}</b>: {_esc(GRAPH_ROLE_TEXT[role])}</li>" for role in ACCESS_ROLES)
+    body = (
+        f"<div class='k3'><div class='doc'><h1 class='page'>Access · {_esc(title)}</h1>{note}"
+        f"<ul class='roles'>{roles}</ul>"
+        + (f"<h2>Asked for access · {len(waiting)}</h2><table class='list'><tbody>{asked}</tbody></table>" if waiting else "")
+        + f"<h2>People · {len(people)}</h2><table class='list'><thead><tr><th>Name</th><th>ORCID iD</th><th>Role</th>"
+        f"<th>Change</th><th>Last seen</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
+        "<h2>Add a person</h2><p class='empty'>By their ORCID iD; they can then sign in with ORCID.</p>"
+        f"<form method='post' action='{_esc(action)}' class='inline'><input type='hidden' name='token' value='{_esc(token)}'>"
+        "<input name='orcid' placeholder='0000-0000-0000-0000' aria-label='ORCID iD' required "
+        "pattern='\\s*(https://orcid.org/)?\\d{4}-\\d{4}-\\d{4}-\\d{3}[0-9Xx]\\s*'> <select name='role' aria-label='Role'>"
+        + "".join(f"<option value='{role}'{' selected' if role == 'reviewer' else ''}>{ROLE_NAMES[role]}</option>"
+                  for role in ACCESS_ROLES)
+        + "</select> <button type='submit'>Add</button></form></div></div>")
+    style = (".k3 form.inline{display:inline;margin:0}.k3 form.inline select,.k3 form.inline input{font:inherit;padding:3px 6px}"
+             ".k3 .muted{color:var(--muted);font-size:13px}.k3 ul.roles{color:var(--muted);font-size:14px;padding-left:18px}"
+             ".k3 p.sent{color:#1b6b3a}")
+    return _page(f"Access · {title} · {hub_title}", hub_title, domain, right, f"<style>{STYLE}{style}</style>{body}")

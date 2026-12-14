@@ -649,7 +649,7 @@ class HubApp:
         if path == "/archive":
             await self.landing(Request(scope, receive))(scope, receive, send)
             return
-        if path in ("/kea3", "/kea3/"):            # the lab's graph is the front page since Kea 1.56
+        if path in ("/kea3", "/kea3/"):            # the graph is the front page since Kea 1.56
             await RedirectResponse("/", status_code=302)(scope, receive, send)
             return
         if kea2_match := re.match(r"^/kea2/([^/]+)/([^/]+)(?:/(act))?/?$", path):
@@ -668,17 +668,21 @@ class HubApp:
             await FileResponse(MARKED_FILE, media_type="text/javascript",
                                headers={"Cache-Control": "public, max-age=86400"})(scope, receive, send)
             return
-        if upload_match := re.match(r"^/kea3/upload/([A-Za-z0-9_-]{20,64})$", path):
-            # a one-time upload link Kea3 gave the chat agent; its sandbox has no session, the link is the permission
-            response = await self.kea3_upload(Request(scope, receive), upload_match.group(1))
+        if graph_match := re.match(r"^/g/([^/]+)(/.*)?$", path):     # a Kea graph (several since Kea 1.57)
+            response = await self.graph_route(Request(scope, receive), graph_match.group(1), graph_match.group(2) or "")
             await response(scope, receive, send)
             return
-        if file_match := re.match(r"^/kea3/file/(A\d{1,9})$", path):
-            response = await self.kea3_file(Request(scope, receive), file_match.group(1))
-            await response(scope, receive, send)
-            return
-        if path in ("/kea3/react", "/kea3/chats") or re.match(r"^/kea3/chat/chat-\d{1,9}$", path):
-            response = await self.kea3_page(Request(scope, receive), path.rstrip("/"))
+        if legacy := re.match(r"^/kea3/(react|chats|chat/chat-\d{1,9}|file/A\d{1,9}|upload/[A-Za-z0-9_-]{20,64})$", path):
+            # the addresses of Kea 1.46-1.56 lead to the first graph: open pages, saved links, the chat agent's uploads
+            first = kea3link.settings(self.hub)
+            if first is None:
+                await PlainTextResponse("not found", status_code=404)(scope, receive, send)
+                return
+            rest = "/" + legacy.group(1)
+            if scope.get("method") in ("GET", "HEAD") and not rest.startswith("/upload/"):
+                await RedirectResponse(f"/g/{first['name']}{rest}", status_code=302)(scope, receive, send)
+                return
+            response = await self.graph_route(Request(scope, receive), first["name"], rest)
             await response(scope, receive, send)
             return
         if path == "/help":
@@ -825,11 +829,11 @@ class HubApp:
         return {"home": self.apex_url().rstrip("/") + "/", "projects": projects}
 
     async def home(self, request: Request) -> Response:
-        """https://<domain>/: the lab's graph (its claims) for a signed-in account that may open it; for anyone else
-        the front page (Kea 1.56)."""
+        """https://<domain>/: the graph the account last opened (Kea 1.56; several graphs 1.57), for an account with
+        access to one; for anyone else the front page."""
         session = self.apex_session(request) if accounts.orcid_settings() else None
-        if session and self.kea3_settings_for(str(session["orcid"])):
-            return await self.kea3_page(request, "/kea3")
+        if session and (current := self.current_graph_for(str(session["orcid"]))):
+            return RedirectResponse(f"/g/{current['name']}/", status_code=302)
         return self.landing(request)
 
     def landing(self, request: Request) -> HTMLResponse:
@@ -858,9 +862,9 @@ class HubApp:
                 public.append(self.project_row(name))
         person = {"orcid": orcid, "name": user.get("name", ""), "status": user.get("status", "")}
         kea2_rows = kea2link.rows_for(self.hub, [row["name"] for row in rows if not row.get("pending")])
-        config = self.kea3_settings_for(orcid)
-        kea3_title = str(config.get("title") or "Kea") if config else ""
-        return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout", kea2_rows, kea3_title),
+        graph_rows = [{"name": config["name"], "title": kea3link.title(config), "url": f"/g/{config['name']}/",
+                       "role": accounts.role_label(role)} for config, role in self.graphs_for(orcid)]
+        return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout", kea2_rows, graph_rows),
                             headers=headers)
 
     def kea2_account(self, request: Request, project: str, name: str) -> tuple[str, str, str] | Response:
@@ -910,36 +914,125 @@ class HubApp:
                                          token, role, "/auth/logout", banner),
                             headers={"Cache-Control": "no-store"})
 
-    def kea3_settings_for(self, orcid: str) -> dict | None:
-        """kea3.yaml when this account may open Kea3: the role it names, or higher, on its project (as the MCP link)."""
-        config = kea3link.settings(self.hub)
-        project = str((config or {}).get("project") or "")
-        if not config or not NAME.match(project) or self.hub.config(project) is None:
-            return None
-        role = self.accounts.role(orcid, project)
-        return config if role and accounts.rank(role) >= accounts.rank(str(config.get("role") or "pi")) else None
+    # ---- Kea graphs (kea3link.py; several, with access per ORCID iD, since Kea 1.57)
+    def graph_role(self, orcid: str, config: dict) -> str:
+        return kea3link.graph_role(self.hub, self.accounts, config, orcid)
 
-    def kea3_account(self, request: Request) -> tuple[str, str, dict] | Response:
-        """(orcid, name, settings) of a signed-in account that may open Kea3 (the role kea3.yaml names, on its
-        project; the same rule as the MCP link), or the response that says no."""
+    def graphs_for(self, orcid: str) -> list[tuple[dict, str]]:
+        """(settings, role) of every graph this account may open, in kea3.yaml's order."""
+        found = []
+        for config in kea3link.graphs(self.hub).values():
+            role = self.graph_role(orcid, config)
+            if accounts.rank(role) >= accounts.rank("auditor"):
+                found.append((config, role))
+        return found
+
+    def current_graph_for(self, orcid: str) -> dict | None:
+        """The graph this account last opened, else the first it may open (None: no access to any)."""
+        mine = [config for config, _ in self.graphs_for(orcid)]
+        chosen = self.accounts.current_graph(orcid)
+        return next((config for config in mine if config["name"] == chosen), mine[0] if mine else None)
+
+    def kea3_account(self, request: Request, config: dict) -> tuple[str, str, str] | Response:
+        """(orcid, name, role) of a signed-in account with a role on this graph, or the response that says no."""
         session = self.apex_session(request) if accounts.orcid_settings() else None
         if not session:
             return RedirectResponse("/auth/login", status_code=303)
         orcid = str(session["orcid"])
-        config = self.kea3_settings_for(orcid)
-        if not config:
-            return PlainTextResponse("not found", status_code=404)
         user = self.accounts.users().get(orcid) or {}
-        return orcid, str(user.get("name") or ""), config
+        role = self.graph_role(orcid, config)
+        if accounts.rank(role) < accounts.rank("auditor"):
+            if user.get("status") != "blocked":
+                self.accounts.request_graph(orcid, config["name"])
+            log.info("kea graph %s: %s has no access (asked)", config["name"], orcid)
+            settings = self.hub.settings()
+            domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
+            text = (f"You have no access to {kea3link.title(config)} yet. Its director sees that you asked; you can "
+                    f"also send them your ORCID iD, {orcid}.")
+            return HTMLResponse(kea3web.problem_page(str(settings.get("title") or "Kea hub"), domain,
+                                                     str(user.get("name") or orcid), text, "/auth/logout", plain=True),
+                                status_code=403, headers={"Cache-Control": "no-store"})
+        return orcid, str(user.get("name") or ""), role
 
-    async def kea3_upload(self, request: Request, ticket: str) -> Response:
-        """PUT /kea3/upload/<ticket>: a file from the chat agent's sandbox, passed on to Kea3 (Kea 1.50). Kea3 checks
-        the ticket (one use, an hour, one size and hash) and its size limit; the hub caps the body first."""
+    async def graph_route(self, request: Request, name: str, rest: str) -> Response:
+        """/g/<name>/…: one Kea graph. / its page (?view=<view> filters it), /react a rating or note, /chats and
+        /chat/<id> its saved conversations, /file/A<n> a file, /upload/<ticket> the chat agent's upload, /access who
+        may open it (its director)."""
+        config = kea3link.settings(self.hub, name) if kea3link.GRAPH_NAME.match(name) else None
+        if config is None:
+            return PlainTextResponse("not found", status_code=404)
+        if rest == "":
+            query = request.url.query
+            return RedirectResponse(f"/g/{name}/" + (f"?{query}" if query else ""), status_code=308)
+        if upload_match := re.fullmatch(r"/upload/([A-Za-z0-9_-]{20,64})", rest):
+            # a one-time upload link Kea3 gave the chat agent; its sandbox has no session, the link is the permission
+            return await self.kea3_upload(request, config, upload_match.group(1))
+        who = self.kea3_account(request, config)
+        if isinstance(who, Response):
+            return who
+        if file_match := re.fullmatch(r"/file/(A\d{1,9})", rest):
+            return await self.kea3_file(request, config, file_match.group(1))
+        if rest == "/access":
+            return await self.graph_access(request, config, who)
+        if rest in ("/", "/react", "/chats") or re.fullmatch(r"/chat/chat-\d{1,9}", rest):
+            return await self.kea3_page(request, config, rest, who)
+        return PlainTextResponse("not found", status_code=404)
+
+    async def graph_access(self, request: Request, config: dict, who: tuple[str, str, str]) -> Response:
+        """/g/<name>/access: the graph's director gives and takes roles per ORCID iD (Kea 1.57)."""
+        orcid, account_name, role = who
+        name = config["name"]
+        base = f"/g/{name}"
+        if role != "director":
+            return PlainTextResponse("only the graph's director decides who has access", status_code=403)
+        if request.method == "POST":
+            form = dict(await request.form())
+            ticket = self.accounts.verify(str(form.get("token") or ""), "kea3access")
+            target = re.sub(r"^https?://(www\.)?orcid\.org/", "", str(form.get("orcid") or "").strip(), flags=re.I).upper()
+            new_role = accounts.normalise_role(str(form.get("role") or ""))
+            new_role = "" if new_role == "none" else new_role
+            if not ticket or ticket.get("orcid") != orcid or ticket.get("graph") != name:
+                banner = (False, "This page was open too long or came from elsewhere; nothing was changed. Try again.")
+            elif target == orcid:
+                banner = (False, "You cannot change your own role here; the hub's administrator can.")
+            else:
+                try:
+                    self.accounts.set_graph_role(target, name, new_role, by=orcid)
+                    person = (self.accounts.users().get(target) or {}).get("name") or target
+                    banner = (True, f"{person}: {accounts.role_label(new_role)}." if new_role else f"{person}: no access.")
+                    log.info("kea graph %s: %s gave %s the role %s", name, orcid, target, new_role or "none")
+                except ValueError as error:
+                    banner = (False, str(error))
+            note = self.accounts.token("kea3note", 600, orcid=orcid, ok=banner[0], text=banner[1])
+            return RedirectResponse(f"{base}/access?note={urllib.parse.quote(note)}", status_code=303)
+        banner = None
+        note = self.accounts.verify(request.query_params.get("note", ""), "kea3note")
+        if note and note.get("orcid") == orcid:
+            banner = (bool(note.get("ok")), str(note.get("text") or ""))
+        people, waiting = [], []
+        for person_id, user in sorted(self.accounts.users().items(), key=lambda item: str(item[1].get("name") or item[0])):
+            own = accounts.normalise_role((user.get("graphs") or {}).get(name) or "")
+            effective = self.graph_role(person_id, config)
+            row = {"orcid": person_id, "name": str(user.get("name") or ""), "role": effective,
+                   "own": bool(own and user.get("status") == "approved"), "status": str(user.get("status") or ""),
+                   "last_seen": str(user.get("last_seen") or "")[:10]}
+            if effective:
+                people.append(row)
+            elif name in (user.get("graph_requested") or []) and user.get("status") != "blocked":
+                waiting.append(row)
+        settings = self.hub.settings()
+        domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
+        token = self.accounts.token("kea3access", kea3web.FORM_SECONDS, orcid=orcid, graph=name)
+        return HTMLResponse(kea3web.access_page(str(settings.get("title") or "Kea hub"), domain, account_name or orcid,
+                                                config, people, waiting, token, orcid, banner, "/auth/logout"),
+                            headers={"Cache-Control": "no-store"})
+
+    async def kea3_upload(self, request: Request, config: dict, ticket: str) -> Response:
+        """PUT /g/<name>/upload/<ticket>: a file from the chat agent's sandbox, passed on to that graph's Kea3
+        (Kea 1.50). Kea3 checks the ticket (one use, an hour, one size and hash) and its size limit; the hub caps the
+        body first."""
         if request.method not in ("PUT", "POST"):
             return PlainTextResponse("send the file with PUT (curl -T FILE URL)\n", status_code=405)
-        config = kea3link.settings(self.hub)
-        if not config:
-            return PlainTextResponse("not found\n", status_code=404)
         chunks, total = [], 0
         async for chunk in request.stream():
             total += len(chunk)
@@ -948,16 +1041,12 @@ class HubApp:
                                          status_code=413)
             chunks.append(chunk)
         status, text = await asyncio.to_thread(kea3link.upload, config, ticket, b"".join(chunks))
-        log.info("kea3 upload %s: %s bytes, HTTP %s", ticket[:6], total, status)
+        log.info("kea3 upload %s to %s: %s bytes, HTTP %s", ticket[:6], config["name"], total, status)
         return PlainTextResponse(text, status_code=status)
 
-    async def kea3_file(self, request: Request, artefact_id: str) -> Response:
-        """GET /kea3/file/A<n>: one of Kea3's files, for a signed-in person who may open Kea3 (Kea 1.50). Images and
-        PDFs open in the browser, everything else downloads; nothing in a file can run on the hub's pages."""
-        who = self.kea3_account(request)
-        if isinstance(who, Response):
-            return who
-        _, _, config = who
+    async def kea3_file(self, request: Request, config: dict, artefact_id: str) -> Response:
+        """GET /g/<name>/file/A<n>: one of a graph's files, for a signed-in person with a role on it (Kea 1.50). Images
+        and PDFs open in the browser, everything else downloads; nothing in a file can run on the hub's pages."""
         try:
             data, media_type, name = await asyncio.to_thread(kea3link.file, config, artefact_id)
         except kea3link.Refusal as refusal:
@@ -975,17 +1064,17 @@ class HubApp:
             "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300",
             "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"})
 
-    async def kea3_page(self, request: Request, path: str) -> Response:
-        """https://<domain>/kea3: Kea3's graph, fetched live, to look at and read; POST /kea3/react: a rating or a
-        comment (on the node or one passage of it), recorded as the signed-in person's (Kea 1.47; passages 1.49);
-        /kea3/chats and /kea3/chat/<id>: the saved conversations and how much of each the graph holds (1.49)."""
-        who = self.kea3_account(request)
-        if isinstance(who, Response):
-            return who
-        orcid, account_name, config = who
-        if path == "/kea3/react":
+    async def kea3_page(self, request: Request, config: dict, path: str, who: tuple[str, str, str]) -> Response:
+        """/g/<name>/: a graph, fetched live, to look at and read (?view= filters it to one view; remembered per
+        account and graph); POST /g/<name>/react: a rating or a note (on the node or one passage of it), recorded as
+        the signed-in person's, for a reviewer or higher (Kea 1.47; passages 1.49); /chats and /chat/<id>: the saved
+        conversations and how much of each the graph holds (1.49)."""
+        orcid, account_name, role = who
+        name = config["name"]
+        base = f"/g/{name}"
+        if path == "/react":
             if request.method != "POST":
-                return RedirectResponse("/", status_code=303)
+                return RedirectResponse(f"{base}/", status_code=303)
             try:
                 form = await request.json()
             except ValueError:
@@ -993,9 +1082,12 @@ class HubApp:
             if not isinstance(form, dict):
                 return JSONResponse({"ok": False, "text": "Not sent: the request was not understood."}, status_code=400)
             ticket = self.accounts.verify(str(form.get("token") or ""), "kea3form")
-            if not ticket or ticket.get("orcid") != orcid:
+            if not ticket or ticket.get("orcid") != orcid or ticket.get("graph") != name:
                 return JSONResponse({"ok": False, "text": "This page was open too long or came from elsewhere; nothing "
                                                           "was sent. Reload it and try again."}, status_code=403)
+            if accounts.rank(role) < accounts.rank("reviewer"):
+                return JSONResponse({"ok": False, "text": "Not sent: you can read this graph; its director can let you "
+                                                          "rate and leave notes."}, status_code=403)
             kind = str(form.get("kind") or "")
             node = str(form.get("node") or "")
             anchor = str(form.get("anchor") or "")
@@ -1005,7 +1097,7 @@ class HubApp:
                                             form.get("level"), anchor, reply_to)
             except kea3link.Refusal as refusal:
                 return JSONResponse({"ok": False, "text": f"Not sent: {refusal}."})
-            log.info("kea3 %s on %s by %s", kind, node, orcid)
+            log.info("kea graph %s: %s on %s by %s", name, kind, node, orcid)
             number = re.match(r"#(\d+)", answer.strip())
             return JSONResponse({"ok": True, "text": kea3web.sent_text(kind, node, form.get("level"), bool(anchor.strip()),
                                                                        reply=bool(reply_to)),
@@ -1015,22 +1107,34 @@ class HubApp:
         domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
         headers = {"Cache-Control": "no-store"}
         person = account_name or orcid
-        if path.startswith("/kea3/chat/"):
+        if path.startswith("/chat/"):
             try:
                 chat = kea3link.conversation(config, path.rsplit("/", 1)[1])
             except kea3link.Refusal as refusal:
                 return HTMLResponse(kea3web.problem_page(title, domain, person, str(refusal), "/auth/logout"),
                                     status_code=404 if "no such" in str(refusal) else 503, headers=headers)
-            return HTMLResponse(kea3web.conversation_page(title, domain, person, chat, "/auth/logout"), headers=headers)
+            return HTMLResponse(kea3web.conversation_page(title, domain, person, chat, "/auth/logout", base), headers=headers)
         try:
             graph = kea3link.graph(config)
         except kea3link.Refusal as refusal:
-            return HTMLResponse(kea3web.problem_page(title, domain, account_name or orcid, str(refusal), "/auth/logout"),
+            return HTMLResponse(kea3web.problem_page(title, domain, person, str(refusal), "/auth/logout"),
                                 status_code=503, headers=headers)
-        if path == "/kea3/chats":
-            return HTMLResponse(kea3web.conversations_page(title, domain, person, graph, "/auth/logout"), headers=headers)
-        token = kea3web.form_token(self.accounts, orcid)
-        return HTMLResponse(kea3web.page(title, domain, person, graph, token, "/auth/logout"), headers=headers)
+        if path == "/chats":
+            return HTMLResponse(kea3web.conversations_page(title, domain, person, graph, "/auth/logout", base),
+                                headers=headers)
+        self.accounts.set_current_graph(orcid, name)
+        if "view" in request.query_params:
+            view = request.query_params.get("view", "").strip().strip("/")
+            self.accounts.set_graph_view(orcid, name, view)
+        else:
+            view = self.accounts.graph_view(orcid, name)
+        if view and not any(item == view for item in graph.get("views") or []):
+            view = ""                                 # a view no node carries any more
+        choices = [{"name": item["name"], "title": kea3link.title(item)} for item, _ in self.graphs_for(orcid)]
+        token = kea3web.form_token(self.accounts, orcid, name)
+        return HTMLResponse(kea3web.page(title, domain, person, kea3web.in_view(graph, view), token, "/auth/logout",
+                                         base=base, graph_title=kea3link.title(config), role=role, graphs=choices,
+                                         view=view), headers=headers)
 
     async def apex_auth(self, path: str, request: Request):
         settings = accounts.orcid_settings()
@@ -1415,10 +1519,11 @@ def main(argv: list[str] | None = None) -> int:
     users.add_argument("action", nargs="?", default="list", choices=["list", "approve", "role", "block"])
     users.add_argument("orcid", nargs="?", default="")
     users.add_argument("role", nargs="?", default="reviewer", type=accounts.normalise_role,
-                       choices=list(accounts.ROLES),
+                       choices=[*accounts.ROLES, "none"],
                        help="auditor (reads), reviewer (comments), pi (also harvest, implement), director; the old "
                             "names reader, commenter, steerer, owner still work")
     users.add_argument("--project", default="*", help="a project name, or * for all projects")
+    users.add_argument("--graph", default="", help="a Kea graph (kea3.yaml): the role on that graph; none takes it away")
     attached = sub.add_parser("attachment", help="files readers attached to comments: list, remove")
     attached.add_argument("action", choices=["list", "remove"])
     attached.add_argument("name")
@@ -1476,8 +1581,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "list":
             entries = sorted(book.users().items(), key=lambda item: (item[1].get("status") != "pending", item[0]))
             for orcid, user in entries:
-                roles = ", ".join(f"{project}: {accounts.role_label(role)}"
-                                  for project, role in sorted((user.get("roles") or {}).items()))
+                roles = ", ".join([f"{project}: {accounts.role_label(role)}"
+                                   for project, role in sorted((user.get("roles") or {}).items())]
+                                  + [f"graph {graph}: {accounts.role_label(role)}"
+                                     for graph, role in sorted((user.get("graphs") or {}).items())])
                 waiting = ", ".join(user.get("requested") or [])
                 print(f"{orcid}  {user.get('status', '?'):9} {user.get('name', ''):30} {roles}"
                       + (f"  (asked for: {waiting})" if waiting else ""))
@@ -1487,6 +1594,15 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("give the ORCID iD")
         if args.action == "block":
             book.block(args.orcid)
+        elif args.graph:
+            if kea3link.settings(hub, args.graph) is None:
+                parser.error(f"no Kea graph {args.graph!r} in kea3.yaml")
+            try:
+                book.set_graph_role(args.orcid, args.graph, "" if args.role == "none" else args.role, by=store_author())
+            except ValueError as error:
+                parser.error(str(error))
+        elif args.role == "none":
+            parser.error("none takes a graph role away: give --graph")
         else:
             if args.project != "*" and hub.config(args.project) is None:
                 parser.error(f"no project {args.project!r}")

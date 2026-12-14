@@ -617,7 +617,7 @@ def test_apex_landing_page_for_a_signed_in_reader(demo, monkeypatch):
     assert "__Host-kea_session" in back.headers["set-cookie"]
     waiting = apex.get("/")
     assert waiting.status_code == 200 and "Josiah Carberry" in waiting.text and orcid in waiting.text
-    assert "waits for approval" in waiting.text and "Sign out" in waiting.text
+    assert "no access yet" in waiting.text and "Sign out" in waiting.text
     assert waiting.headers["cache-control"] == "no-store"
     assert apex.get("/auth/login", follow_redirects=False).headers["location"] == "https://keahub.example/"
     # asking for the demo project while pending: recorded, shown as pending

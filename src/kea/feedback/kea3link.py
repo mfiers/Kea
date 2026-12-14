@@ -5,15 +5,27 @@ as stateless JSON MCP over HTTP behind a bearer token (``kea3 mcp --http``), rea
 Nebula mesh. The hub offers those tools on each person's MCP link as ``kea3_<tool>``, forwards every call and
 passes the answer back. It interprets nothing; it only decides who may use Kea3 and fills in who is speaking.
 
-Configuration: ``<hub folder>/kea3.yaml`` (mode 600), written by the hub's administrator::
+Configuration: ``<hub folder>/kea3.yaml`` (mode 600), written by the hub's administrator. Several graphs (Kea 1.57),
+each served by its own Kea3 service (one store each), each at ``/g/<name>/`` on the hub::
 
-    url: http://10.42.0.3:8733/mcp     # Kea3's MCP address on the Nebula mesh
-    token_file: /path/to/kea3-token     # mode 600; the token travels only by scp, never by chat
-    project: kea                        # the hub project whose members may use Kea3
-    role: pi                            # the lowest role on that project that may (auditor < reviewer < pi < director)
-    title: Fiers lab (Kea3)
+    graphs:
+      fiers:                              # the graph's name, in its address (lower case, digits, -)
+        url: http://10.42.0.3:8733/mcp     # Kea3's MCP address on the Nebula mesh
+        token_file: /path/to/kea3-token     # mode 600; the token travels only by scp, never by chat
+        title: Fiers lab
+      other:
+        url: http://10.42.0.3:8734/mcp
+        token_file: /path/to/other-token
+        title: Another group
 
-Without the file the hub offers no Kea3 tools. A link that reads only gets Kea3's reading tools.
+Who may open a graph is set per ORCID iD (accounts.py ``graphs``; the graph's Access page or
+``kea hub users role <orcid> <role> --graph <name>``): auditor reads, reviewer also rates and leaves notes, PI also
+works in it by chat (Kea3's writing tools), director also decides who has access. A graph may keep the rule of
+Kea 1.46-1.56, ``project`` and ``role``: anyone with at least that role on that hub project has the same role on the
+graph unless given one of their own. The file of Kea 1.46-1.56 (``url``, ``token_file``, ``project``, ``role``,
+``title`` at the top, one graph) still works: that graph is named by ``name`` there, else ``lab``.
+
+Without the file the hub offers no Kea3 tools. A link that reads only gets Kea3's reading tools; a reviewer's link also react and save_conversation.
 
 The graph page (``/kea3``, kea3web.py, Kea 1.47; reading view 1.49) reads Kea3's whole graph from ``GET /graph.json``
 next to the MCP address (or ``graph_url``), with the same token, and sends a reader's ratings and comments (on the
@@ -46,7 +58,7 @@ WRITE_TOOLS = {"add", "edit", "link", "promote", "start_review", "resolve_object
 UPLOAD_BASE = "KEA3_UPLOAD_BASE"
 UPLOAD_MAX_BYTES = 2_000_000   # the hub's own cap on an upload body; Kea3 applies its limit (1 MB by default)
 # Kea3 tools that always speak for the link's person (the hub fills in who, whatever the caller says)
-PERSON_TOOLS = {"react", "save_conversation"}
+PERSON_TOOLS = {"react", "save_conversation", "brief"}   # brief: what mentions the person (Kea3 0.9)
 # reading tools with a flag that would write; forced off for a read-only link
 WRITE_FLAGS = {"query_promise": "write_to_graph", "find_entity": "add_to_graph"}
 
@@ -56,7 +68,12 @@ STATUS_TOOL = {"name": PREFIX + "status", "description": "Kea3 (the lab's resear
 INSTRUCTIONS = (
     " Kea's research graph (the kea3_* tools, where this link offers them; the old name stays so that chats keep "
     "their tools; call it Kea, not Kea3) is where the lab works: questions, hypotheses, premises, "
-    "caveats, decisions, surveys, probes (exploratory analyses), tests (formal, planned ones) and results. Call kea3_brief first: it gives the level to write at and the "
+    "caveats, decisions, surveys, probes (exploratory analyses), tests (formal, planned ones) and results. A graph can "
+    "hold several people's and projects' work in views. The same marks hold everywhere in Kea (nodes, notes on the "
+    "hub, this chat): #name is a view (#name/sub a subview; a node tagged #name, and everything made from it, is in "
+    "it), @name mentions a person by first name or first-last, and @kea is Kea's development session, not a person: "
+    "what the person says about Kea itself goes to @kea as a note, not into the science. Put new work in the view "
+    "the person works in. Call kea3_brief first: it gives the level to write at and the "
     "working rules. Talk about the science and keep the graph in the background. Kea3 has no sign-offs; a person's "
     "own statements (a premise they know, a decision they make) are added with their words as quote, and you never "
     "put words in their mouth. Attach every figure, table or file you make to its node without asking (kea3_attach for "
@@ -65,7 +82,12 @@ INSTRUCTIONS = (
     "the exchange as faithfully as you have it, never a summary in its place; Kea3 then checks how much of it the "
     "graph holds.")
 
-_cache: dict = {"tools": None, "time": 0.0, "error": ""}
+_caches: dict[str, dict] = {}     # per graph: {"tools", "time", "error"}
+
+
+def _cache_of(config: dict) -> dict:
+    with _lock:
+        return _caches.setdefault(str(config.get("name") or ""), {"tools": None, "time": 0.0, "error": ""})
 _lock = threading.Lock()
 
 
@@ -73,18 +95,67 @@ class Refusal(ValueError):
     """Said back to the person."""
 
 
-def settings(hub) -> dict | None:
-    """The Kea3 settings of this hub, or None when Kea3 is not configured."""
+GRAPH_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+LEGACY_NAME = "lab"
+# a reviewer's writing tools: rate, note, reject, and save the conversation they had; everything else that writes
+# is working in the graph (PI)
+REVIEWER_TOOLS = {"react", "save_conversation"}
+
+
+def graphs(hub) -> dict[str, dict]:
+    """The Kea graphs of this hub, {name: settings with "name"}, in the file's order ({} without kea3.yaml)."""
     path = Path(hub.folder) / "kea3.yaml"
     if not path.is_file():
-        return None
+        return {}
     try:
         loaded = yaml.safe_load(path.read_text()) or {}
     except (OSError, yaml.YAMLError):
-        return None
-    if not loaded.get("url") or not loaded.get("token_file"):
-        return None
-    return loaded
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    entries = loaded.get("graphs") if isinstance(loaded.get("graphs"), dict) else \
+        {str(loaded.get("name") or LEGACY_NAME): loaded}
+    found = {}
+    for name, entry in entries.items():
+        name = str(name)
+        if GRAPH_NAME.match(name) and isinstance(entry, dict) and entry.get("url") and entry.get("token_file"):
+            found[name] = {**entry, "name": name}
+    return found
+
+
+def settings(hub, name: str = "") -> dict | None:
+    """One graph's settings (the first graph when no name is given), or None."""
+    every = graphs(hub)
+    if not name:
+        return next(iter(every.values()), None)
+    return every.get(name)
+
+
+def title(config: dict) -> str:
+    return str(config.get("title") or config.get("name") or "Kea")
+
+
+def graph_role(hub, book: accounts.Accounts, config: dict, orcid: str = "", project_role=None) -> str:
+    """A person's role on a graph: the one given to their ORCID iD, else the graph's legacy project rule.
+    project_role(name) gives their role on a hub project (default: the account's)."""
+    if orcid:
+        own = book.graph_role(orcid, config["name"])
+        if own:
+            return own
+    project = str(config.get("project") or "")
+    if not project or project not in hub.names():
+        return ""
+    role = project_role(project) if project_role else (book.role(orcid, project) if orcid else "")
+    return role if role and accounts.rank(role) >= accounts.rank(str(config.get("role") or "pi")) else ""
+
+
+def tool_allowed(name: str, role: str, sign: bool) -> bool:
+    """May a link with this role on the graph (and signing or not) use Kea3's tool ``name``?"""
+    if name not in WRITE_TOOLS:
+        return accounts.rank(role) >= accounts.rank("auditor")
+    if not sign:
+        return False
+    return accounts.rank(role) >= accounts.rank("reviewer" if name in REVIEWER_TOOLS else "pi")
 
 
 def _token(config: dict) -> str:
@@ -95,14 +166,9 @@ def _token(config: dict) -> str:
 
 
 def allowed(server, config: dict | None = None) -> bool:
-    """May this link use Kea3? Its person needs the configured role on the configured hub project."""
-    config = config if config is not None else settings(server.hub)
-    if not config:
-        return False
-    project = str(config.get("project") or "")
-    if project not in server.hub.names():
-        return False
-    return accounts.rank(server.role(project)) >= accounts.rank(str(config.get("role") or "pi"))
+    """May this link use this graph (the link's current one by default)? Its person needs a role on it."""
+    config = config if config is not None else server.current_graph()
+    return bool(config) and accounts.rank(server.graph_role(config)) >= accounts.rank("auditor")
 
 
 def _post(config: dict, message: dict, timeout: float) -> dict:
@@ -127,6 +193,7 @@ def _post(config: dict, message: dict, timeout: float) -> dict:
 
 def upstream_tools(config: dict) -> list[dict]:
     """Kea3's own tool list, cached for a few minutes; the last good list when Kea3 cannot be reached."""
+    _cache = _cache_of(config)
     with _lock:
         fresh = _cache["tools"] is not None and time.time() - _cache["time"] < TOOLS_CACHE_SECONDS
         if fresh:
@@ -144,17 +211,19 @@ def upstream_tools(config: dict) -> list[dict]:
 
 
 def tools_for(server, sign: bool) -> list[dict]:
-    """The kea3_* tools this link offers (none when Kea3 is not configured or the person may not use it)."""
-    config = settings(server.hub)
+    """The kea3_* tools this link offers, from its current graph (none when the person may open no graph). The list
+    is fixed when a chat starts, so it follows the role there; a call is checked against the role at the time."""
+    config = server.current_graph()
     if not config or not allowed(server, config):
         return []
     upstream = upstream_tools(config)
     if not upstream:
         return [STATUS_TOOL]
+    role = server.graph_role(config)
     offered = []
     for tool in upstream:
         name = str(tool.get("name") or "")
-        if not name or (not sign and name in WRITE_TOOLS):
+        if not name or not tool_allowed(name, role, sign):
             continue
         schema = json.loads(json.dumps(tool.get("inputSchema") or {"type": "object", "properties": {}}))
         properties = schema.get("properties") or {}
@@ -165,7 +234,7 @@ def tools_for(server, sign: bool) -> list[dict]:
             properties.pop(WRITE_FLAGS[name], None)
         schema["required"] = [key for key in schema.get("required") or [] if key in properties]
         description = "Kea3: " + str(tool.get("description") or "")
-        if speaks:
+        if speaks and name != "brief":
             description += (" The hub fills in who is speaking: pass quote (the person's own words) when it is the "
                             "person's statement or reaction; without quote it is recorded as yours.")
         offered.append({"name": PREFIX + name, "description": description,
@@ -175,18 +244,23 @@ def tools_for(server, sign: bool) -> list[dict]:
 
 def call(server, tool: str, args: dict) -> str:
     """Forward one kea3_* call; the person speaking is the link's person, never what the caller says."""
-    config = settings(server.hub)
-    if not config:
-        raise Refusal("Kea3 is not configured on this hub")
-    if not allowed(server, config):
-        raise Refusal(f"this link may not use Kea3 (it needs the role {config.get('role') or 'pi'} on "
-                      f"{config.get('project')})")
+    if not graphs(server.hub):
+        raise Refusal("Kea is not configured on this hub")
+    config = server.current_graph()
+    if not config or not allowed(server, config):
+        raise Refusal("this link's person has no access to a Kea graph here; a graph's director gives it on the "
+                      "graph's Access page")
     name = tool[len(PREFIX):]
     if name == "status":
         upstream_tools(config)
-        return _cache["error"] or "Kea3 can be reached."
+        return _cache_of(config)["error"] or f"Kea ({title(config)}) can be reached."
     if name in WRITE_TOOLS and not server.link.get("sign"):
         raise Refusal("this link reads only")
+    role = server.graph_role(config)
+    if not tool_allowed(name, role, True):
+        raise Refusal(f"on {title(config)} you are {accounts.role_label(role)}: "
+                      + ("you can rate and leave notes, not change the graph" if role == "reviewer" else
+                         "you can read, not write"))
     upstream = {str(item.get("name")): item for item in upstream_tools(config)}
     properties = ((upstream.get(name) or {}).get("inputSchema") or {}).get("properties") or {}
     arguments = {key: value for key, value in (args or {}).items() if key not in ("person", "via")}
@@ -205,7 +279,7 @@ def call(server, tool: str, args: dict) -> str:
     if result.get("isError"):
         raise Refusal(text.replace(f"Error executing tool {name}: ", "") or "Kea3 refused the call")
     if UPLOAD_BASE in text:
-        text = text.replace(UPLOAD_BASE, str(server.hub.settings().get("url") or "").rstrip("/") + "/kea3")
+        text = text.replace(UPLOAD_BASE, str(server.hub.settings().get("url") or "").rstrip("/") + f"/g/{config['name']}")
     return text
 
 
@@ -331,9 +405,27 @@ def react_web(config: dict, person: str, node_id: str, kind: str, text: str, lev
 
 
 def project_lines(server) -> list[str]:
-    """The line list_projects adds when this link may use Kea3."""
-    config = settings(server.hub)
-    if not config or not allowed(server, config):
-        return []
-    title = config.get("title") or "the lab's research graph"
-    return [f"Kea3: {title} (use the kea3_* tools; start with kea3_brief)"]
+    """The lines list_projects adds: the Kea graphs this link may open, the current one first."""
+    current = server.current_graph()
+    lines = []
+    for config in server.graphs():
+        role = accounts.role_label(server.graph_role(config))
+        if current and config["name"] == current["name"]:
+            lines.insert(0, f"Kea graph {config['name']}: {title(config)} (your role: {role}; the current graph: the "
+                            "kea3_* tools act on it; start with kea3_brief)")
+        else:
+            lines.append(f"Kea graph {config['name']}: {title(config)} (your role: {role}; to work in it, call overview "
+                         f"with project {config['name']})")
+    return lines
+
+
+def switch(server, name: str) -> str:
+    """overview(project=<graph>): make that graph the link's current one (Kea 1.57; a chat's tool list is fixed when
+    it starts, so switching goes through a tool every chat has)."""
+    config = next((item for item in server.graphs() if item["name"] == name), None)
+    if config is None:
+        raise Refusal(f"no Kea graph {name!r} that this link may open")
+    server.set_current_graph(name)
+    role = accounts.role_label(server.graph_role(config))
+    return (f"Kea graph {name} ({title(config)}) is now the current graph: the kea3_* tools act on it (your role: "
+            f"{role}). Call kea3_brief to start. The graph's page: /g/{name}/ on the hub.")

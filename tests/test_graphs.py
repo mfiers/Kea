@@ -1,0 +1,190 @@
+"""Several Kea graphs on one hub (Kea 1.57): each at /g/<name>/, access per ORCID iD (auditor reads, reviewer also
+rates and leaves notes, PI also works in it by chat, director also decides who has access, on the graph's Access page
+or with `kea hub users role … --graph`); the voice link works in the person's current graph and overview switches it;
+views (#name, Kea3 0.8/0.9) filter a graph; @mentions of the reader are listed for them."""
+import copy
+import re
+from urllib.parse import parse_qs, urlsplit
+
+import yaml
+from starlette.testclient import TestClient
+
+import test_kea3link
+from kea.feedback import accounts, hub, kea3web, mcp
+
+from test_hub import demo, hub_with_orcid  # noqa: F401  (fixture)
+from test_kea3link import GRAPH, TOKEN, FakeKea3, upstream  # noqa: F401  (fixture)
+from test_mcp import call, rpc
+
+ANN = "0000-0002-1825-0097"        # signed in by hub_with_orcid as Josiah Carberry
+BEA = "0000-0001-5109-3700"
+
+VIEW_GRAPH = copy.deepcopy(GRAPH)
+VIEW_GRAPH["views"] = ["s100", "traj", "traj/pit"]
+VIEW_GRAPH["reserved"] = {"kea": "Kea's development session", "claude": "the chat agent"}
+VIEW_GRAPH["nodes"][0]["views"] = ["traj/pit"]
+VIEW_GRAPH["nodes"][0]["comments"] = [{"id": 7, "person": "Bea Smith", "text": "@josiah is this the right cohort?",
+                                       "mentions": ["josiah"], "tags": [], "handled": "", "anchor": "", "time": "x"}]
+VIEW_GRAPH["nodes"] += [
+    {"id": "Q2", "kind": "question", "title": "Is S100B up?", "status": "open", "entity": False, "tags": [],
+     "views": ["s100"], "weight": 0, "flags": [], "standing": "", "label": "", "text": "## Q2", "open": False},
+    {"id": "P1", "kind": "premise", "title": "The donor is the unit", "status": "settled", "entity": False, "tags": [],
+     "views": [], "weight": 0, "flags": [], "standing": "", "label": "", "text": "## P1", "open": False}]
+VIEW_GRAPH["edges"] += [{"source": "Q1", "target": "P1", "pred": "assumes"}]
+
+
+def two_graphs(the_hub, url):
+    token_file = the_hub.folder / "kea3-token"
+    token_file.write_text(TOKEN)
+    (the_hub.folder / "kea3.yaml").write_text(yaml.safe_dump({"graphs": {
+        "lab": {"url": url, "token_file": str(token_file), "title": "Fiers lab"},
+        "s100": {"url": url, "token_file": str(token_file), "title": "S100 group"}}}))
+
+
+def sign_in(app, monkeypatch, orcid, name):
+    monkeypatch.setattr(accounts, "exchange_code", lambda code, redirect, conf: {"orcid": orcid, "name": name})
+    client = TestClient(app, base_url="https://keahub.example")
+    start = client.get("/auth/login", follow_redirects=False)
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    client.get("/auth/orcid/callback", params={"code": "c", "state": state}, follow_redirects=False)
+    return client
+
+
+def role(the_hub, orcid, graph, name):
+    return hub.main(["--dir", str(the_hub.folder), "users", "role", orcid, name, "--graph", graph])
+
+
+def token_of(page: str) -> str:
+    return re.search(r'"token": "([^"]+)"', page).group(1)
+
+
+def test_each_graph_has_its_own_people(demo, monkeypatch, upstream):
+    the_hub, app, ann = hub_with_orcid(demo, monkeypatch, ANN)
+    two_graphs(the_hub, upstream)
+    start = ann.get("/auth/login", follow_redirects=False)
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    ann.get("/auth/orcid/callback", params={"code": "c", "state": state}, follow_redirects=False)
+    # no role on any graph: the front page, and a graph says so (and its director sees who asked)
+    assert "id='kea3-data'" not in ann.get("/").text
+    refused = ann.get("/g/lab/")
+    assert refused.status_code == 403 and "no access to Fiers lab" in refused.text and ANN in refused.text
+    assert role(the_hub, ANN, "s100", "auditor") == 0
+    # an auditor reads s100 (/ leads there), cannot rate or note, and still has no access to lab
+    assert ann.get("/", follow_redirects=False).headers["location"] == "/g/s100/"
+    page = ann.get("/g/s100/").text
+    assert ">S100 group</h1>" in page and "class='k3 ro'" in page and '"canReact": false' in page
+    assert "href='/g/s100/access'" not in page and "id='k3-graph'" not in page
+    answer = ann.post("/g/s100/react", json={"token": token_of(page), "node": "Q1", "kind": "support", "level": 4})
+    assert answer.status_code == 403 and "can read this graph" in answer.json()["text"]
+    assert ann.get("/g/lab/").status_code == 403
+    assert ann.get("/g/nope/").status_code == 404 and ann.get("/g/s100", follow_redirects=False).status_code == 308
+    # a reviewer rates; the form is bound to its graph
+    assert role(the_hub, ANN, "s100", "reviewer") == 0
+    page = ann.get("/g/s100/").text
+    sent = ann.post("/g/s100/react", json={"token": token_of(page), "node": "Q1", "kind": "support", "level": 4}).json()
+    assert sent["ok"] and FakeKea3.received[-1]["arguments"]["person"] == "Josiah Carberry"
+    assert role(the_hub, ANN, "lab", "reviewer") == 0
+    crossed = ann.post("/g/lab/react", json={"token": token_of(page), "node": "Q1", "kind": "support", "level": 4})
+    assert crossed.status_code == 403
+    # two graphs: a menu switches; / opens the last one opened
+    lab = ann.get("/g/lab/").text
+    assert "id='k3-graph'" in lab and "<option value='s100'>S100 group</option>" in lab
+    assert ann.get("/", follow_redirects=False).headers["location"] == "/g/lab/"
+    front = ann.get("/archive").text
+    assert "href='/g/lab/'>Fiers lab</a>" in front and "href='/g/s100/'>S100 group</a>" in front
+    # the old addresses lead to the first graph
+    assert ann.get("/kea3/chats", follow_redirects=False).headers["location"] == "/g/lab/chats"
+    # taken away
+    assert role(the_hub, ANN, "lab", "none") == 0 and ann.get("/g/lab/").status_code == 403
+
+
+def test_a_director_decides_who_has_access(demo, monkeypatch, upstream):
+    the_hub, app, ann = hub_with_orcid(demo, monkeypatch, ANN)
+    two_graphs(the_hub, upstream)
+    bea = sign_in(app, monkeypatch, BEA, "Bea Smith")
+    assert bea.get("/g/lab/").status_code == 403                      # Bea asked
+    assert role(the_hub, ANN, "lab", "director") == 0
+    ann = sign_in(app, monkeypatch, ANN, "Josiah Carberry")
+    page = ann.get("/g/lab/").text
+    assert "href='/g/lab/access'>Access</a>" in page
+    access = ann.get("/g/lab/access")
+    assert access.status_code == 200 and "Asked for access · 1" in access.text and "Bea Smith" in access.text
+    token = re.search(r"name='token' value='([^']+)'", access.text).group(1)
+    done = ann.post("/g/lab/access", data={"token": token, "orcid": f"https://orcid.org/{BEA}", "role": "reviewer"})
+    assert "Bea Smith: Reviewer." in done.text and "Asked for access" not in done.text
+    assert bea.get("/g/lab/").status_code == 200 and bea.get("/g/s100/").status_code == 403
+    assert bea.get("/g/lab/access").status_code == 403                 # only the director
+    own = ann.post("/g/lab/access", data={"token": token, "orcid": ANN, "role": "none"})
+    assert "cannot change your own role" in own.text
+    forged = ann.post("/g/lab/access", data={"token": "x", "orcid": BEA, "role": "director"})
+    assert "nothing was changed" in forged.text
+    bad = ann.post("/g/lab/access", data={"token": token, "orcid": "1234", "role": "pi"})
+    assert "not an ORCID iD" in bad.text
+    ann.post("/g/lab/access", data={"token": token, "orcid": BEA, "role": "none"})
+    assert bea.get("/g/lab/").status_code == 403
+    # someone who never signed in can be added by iD; a blocked one cannot
+    newcomer = "0000-0003-1415-9269"
+    ann.post("/g/lab/access", data={"token": token, "orcid": newcomer, "role": "auditor"})
+    book = accounts.Accounts(the_hub.folder)
+    assert book.graph_role(newcomer, "lab") == "auditor"
+    book.block(BEA)
+    assert "blocked" in ann.post("/g/lab/access", data={"token": token, "orcid": BEA, "role": "pi"}).text
+
+
+def test_the_voice_link_works_in_the_current_graph(demo, monkeypatch, upstream):
+    the_hub, app, ann = hub_with_orcid(demo, monkeypatch, ANN)
+    two_graphs(the_hub, upstream)
+    assert role(the_hub, ANN, "lab", "pi") == 0 and role(the_hub, ANN, "s100", "reviewer") == 0
+    token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, orcid=ANN)
+    client = TestClient(app, base_url="https://keahub.example")
+    tools = {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    assert {"kea3_add", "kea3_react", "kea3_brief"} <= tools                  # lab (first) as PI
+    listed, _ = call(client, token, "list_projects")
+    assert "Kea graph lab: Fiers lab (your role: PI; the current graph" in listed
+    assert "Kea graph s100: S100 group (your role: Reviewer; to work in it, call overview with project s100)" in listed
+    call(client, token, "kea3_brief")
+    assert FakeKea3.received[-1]["arguments"] == {"person": ANN}   # the brief names what mentions them (no name yet: the iD)
+    switched, failed = call(client, token, "overview", project="s100")
+    assert not failed and "s100 (S100 group) is now the current graph" in switched
+    assert accounts.Accounts(the_hub.folder).current_graph(ANN) == "s100"
+    refused, failed = call(client, token, "kea3_add", kind="caveat", title="Batch")
+    assert failed and "Reviewer" in refused and "not change the graph" in refused
+    answer, failed = call(client, token, "kea3_react", node_id="Q1", kind="comment", text="@kea the page is slow")
+    assert not failed
+    tools = {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    assert "kea3_react" in tools and "kea3_add" not in tools                  # a new chat in s100: a reviewer's tools
+    answer, failed = call(client, token, "kea3_upload_link", node="R1", name="f.png", size=3, sha256="a" * 64)
+    assert failed
+    assert call(client, token, "overview", project="nope")[1]
+
+
+def test_a_view_filters_the_graph_and_mentions_are_listed(demo, monkeypatch, upstream):
+    monkeypatch.setattr(test_kea3link, "GRAPH", VIEW_GRAPH)
+    the_hub, app, _ = hub_with_orcid(demo, monkeypatch, ANN)
+    two_graphs(the_hub, upstream)
+    assert role(the_hub, ANN, "lab", "reviewer") == 0
+    ann = sign_in(app, monkeypatch, ANN, "Josiah Carberry")
+    page = ann.get("/g/lab/").text
+    assert "<option value='traj/pit'> #traj/pit</option>" in page and "id='k3-view'" in page
+    assert "@ For you · 1" in page and "Bea Smith: @josiah is this the right cohort?" in page
+    assert '"handles": ["josiah", "josiah-carberry"]' in page
+    seen = ann.get("/g/lab/?view=traj").text
+    data = re.search(r"id='kea3-data'>(.*?)</script>", seen, re.S).group(1)
+    assert '"Q1"' in data and '"P1"' in data and '"Q2"' not in data      # the view, and the premise it uses
+    assert "<option value='traj' selected>" in seen
+    assert "<option value='traj' selected>" in ann.get("/g/lab/").text     # remembered
+    assert '"Q2"' in re.search(r"id='kea3-data'>(.*?)</script>", ann.get("/g/lab/?view=").text, re.S).group(1)
+    assert "<option value='' selected>All work</option>" in ann.get("/g/lab/").text
+    assert "<option value='' selected>" in ann.get("/g/lab/?view=gone").text   # a view nobody carries any more
+
+
+def test_views_and_handles_helpers():
+    assert kea3web.handles_of("Ana Lucía Pérez") == ["ana", "ana-lucia-perez"]
+    filtered = kea3web.in_view(VIEW_GRAPH, "traj")
+    assert {node["id"] for node in filtered["nodes"]} == {"Q1", "P1", "kea:F26_PFC_2.0.0"}
+    assert [item["id"] for item in filtered["attention"]] == ["Q1"]
+    assert kea3web.in_view(VIEW_GRAPH, "tra")["nodes"] == []
+    assert kea3web.in_view(VIEW_GRAPH, "") is VIEW_GRAPH
+    rows = kea3web.for_you(VIEW_GRAPH, "Josiah Carberry")
+    assert [row["id"] for row in rows] == ["Q1"]
+    assert kea3web.for_you(VIEW_GRAPH, "Bea Smith") == []

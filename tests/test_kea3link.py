@@ -15,7 +15,8 @@ from test_mcp import call, rpc
 
 TOKEN = "s3cret-token"
 UPSTREAM_TOOLS = [
-    {"name": "brief", "description": "Start here.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "brief", "description": "Start here.", "inputSchema": {"type": "object", "properties": {
+        "person": {"type": "string"}}}},
     {"name": "show", "description": "A node.", "inputSchema": {"type": "object", "properties": {
         "node_id": {"type": "string"}}, "required": ["node_id"]}},
     {"name": "add", "description": "Add a node.", "inputSchema": {"type": "object", "properties": {
@@ -141,10 +142,10 @@ def upstream():
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     FakeKea3.received = []
-    kea3link._cache.update(tools=None, time=0.0, error="")
+    kea3link._caches.clear()
     yield f"http://127.0.0.1:{server.server_address[1]}/mcp"
     server.shutdown()
-    kea3link._cache.update(tools=None, time=0.0, error="")
+    kea3link._caches.clear()
 
 
 def setup(tmp_path, url, token=TOKEN, role="pi"):
@@ -182,7 +183,7 @@ def test_a_signing_link_gets_every_tool_and_speaks_as_its_person(tmp_path, upstr
     assert "person" not in tools["kea3_react"]["inputSchema"]["required"]
     assert "fills in who is speaking" in tools["kea3_add"]["description"]
     text, failed = call(client, token, "list_projects")
-    assert "Kea3: Lab graph" in text
+    assert "Kea graph lab: Lab graph (your role: Director; the current graph" in text
     call(client, token, "kea3_add", kind="premise", title="Donor is the unit", quote="count donors")
     call(client, token, "kea3_add", kind="hypothesis", title="DAM rises", person="Somebody Else")
     call(client, token, "kea3_add", kind="caveat", title="Batch")
@@ -214,7 +215,7 @@ def test_a_person_below_the_role_gets_no_kea3(tmp_path, upstream):
     token, _ = mcp.Links(the_hub.folder).add("x", True, 30, name="Anna Other", projects=["other"])
     assert not [name for name in names(client, token) if name.startswith("kea3_")]
     text, failed = call(client, token, "kea3_brief")
-    assert failed and "may not use Kea3" in text
+    assert failed and "no access to a Kea graph" in text
 
 
 def test_kea3_down_or_a_wrong_token_is_said_plainly(tmp_path, upstream):
@@ -225,7 +226,7 @@ def test_kea3_down_or_a_wrong_token_is_said_plainly(tmp_path, upstream):
     assert "token" in text
     the_hub, client = setup(tmp_path / "down", "http://127.0.0.1:9/mcp")
     token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark Fiers", projects=["demo"])
-    kea3link._cache.update(tools=UPSTREAM_TOOLS, time=0.0, error="")   # a list from before it went down
+    kea3link._caches["lab"] = {"tools": UPSTREAM_TOOLS, "time": 0.0, "error": ""}   # a list from before it went down
     assert "kea3_show" in names(client, token)
     text, failed = call(client, token, "kea3_show", node_id="Q1")
     assert failed and "cannot be reached" in text
@@ -260,11 +261,11 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/"   # Kea 1.56: the graph is the front page
     assert hub.main(["--dir", str(the_hub.folder), "users", "approve", "0000-0002-1825-0097", "pi", "--project",
                      "demo"]) == 0
-    assert "href='/'>Lab graph</a>" in apex.get("/archive").text
+    assert "href='/g/lab/'>Lab graph</a>" in apex.get("/archive").text
     page = apex.get("/")
     assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
     text = page.text
-    assert ">Trajectories 3</h1>" in text and "1 nodes and 1 links" in text
+    assert ">Lab graph</h1>" in text and "1 nodes and 1 links" in text
     assert "</script><b>" not in text.split("id='kea3-data'>", 1)[1].split("</script>", 1)[0]   # data cannot end the script
     assert "<td class='why'>open objections: X1</td>" in text and "cytoscape" not in text
     assert "Needs a look · </span><span class='short'>⚑ </span>1" in text and "Conversations · 1" in text
@@ -318,16 +319,16 @@ def test_saved_conversations_and_their_check_are_on_the_hub(demo, monkeypatch, u
     cannot inject HTML; an unknown one is a 404 (Kea 1.49)."""
     _, apex = kea3_web(demo, monkeypatch, upstream)
     listing = apex.get("/kea3/chats")
-    assert listing.status_code == 200 and "href='/kea3/chat/chat-1'>Plaques and microglia</a>" in listing.text
+    assert listing.status_code == 200 and "href='/g/lab/chat/chat-1'>Plaques and microglia</a>" in listing.text
     assert "<span class='v-missing'>2 missing</span>" in listing.text and "5 k characters" in listing.text
     page = apex.get("/kea3/chat/chat-1")
     assert page.status_code == 200 and "Two points are missing." in page.text
     assert "Missing from the graph · 1" in page.text and "no premise &lt;b&gt;" in page.text
-    assert "<a href='/#Q1'>Q1</a>" in page.text and "<script>alert" not in page.text
+    assert "<a href='/g/lab/#Q1'>Q1</a>" in page.text and "<script>alert" not in page.text
     assert apex.get("/kea3/chat/chat-2").status_code == 404
     assert apex.get("/kea3/chat/../graph.json").status_code == 404
     apex.cookies.clear()
-    assert apex.get("/kea3/chat/chat-1", follow_redirects=False).headers["location"] == "/auth/login"
+    assert apex.get("/g/lab/chat/chat-1", follow_redirects=False).headers["location"] == "/auth/login"
 
 
 def test_saving_a_conversation_through_the_link_is_the_link_persons(tmp_path, upstream):
@@ -469,14 +470,15 @@ def test_a_file_goes_up_by_the_upload_link_and_is_shown_to_those_with_the_role(d
     token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark Fiers", projects=["demo"])
     client = TestClient(hub.HubApp(the_hub), base_url="https://testserver")
     answer = call(client, token, "kea3_upload_link", node="R1", name="f.png", size=len(PNG), sha256="a" * 64)
-    url = the_hub.settings()["url"].rstrip("/") + f"/kea3/upload/{UPLOAD_TICKET}"
+    url = the_hub.settings()["url"].rstrip("/") + f"/g/lab/upload/{UPLOAD_TICKET}"
     assert url in answer[0] and not answer[1]
     anonymous = TestClient(hub.HubApp(the_hub), base_url="https://testserver")
-    assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=PNG).text == "attached: A1 f.png"
+    assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=PNG).text == "attached: A1 f.png"   # an old link
+    assert anonymous.put(f"/g/lab/upload/{UPLOAD_TICKET}", content=PNG).text == "attached: A1 f.png"
     assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=b"x").status_code == 400
     assert anonymous.put("/kea3/upload/short", content=PNG).status_code == 404
     assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=b"x" * 2_000_001).status_code == 413
-    assert anonymous.get("/kea3/file/A1", follow_redirects=False).status_code == 303
+    assert anonymous.get("/g/lab/file/A1", follow_redirects=False).status_code == 303
     figure = apex.get("/kea3/file/A1")
     assert figure.content == PNG and figure.headers["content-type"] == "image/png"
     assert figure.headers["content-disposition"].startswith("inline") and "sandbox" in figure.headers["content-security-policy"]

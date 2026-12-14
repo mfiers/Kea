@@ -205,10 +205,10 @@ def _kea2_table(rows: list[dict]) -> str:
 
 
 def reader_page(hub_title: str, domain: str, person: dict, rows: list[dict], public_rows: list[dict],
-                sign_out_url: str, kea2_rows: list[dict] | None = None, kea3_title: str = "") -> str:
-    """The front page for a signed-in reader, or /archive (Kea 1.56): Kea's research graph when the reader may open
-    it (kea3_title; the graph itself is then the front page), live projects, and the archive of earlier ones.
-    person: {orcid, name, status}."""
+                sign_out_url: str, kea2_rows: list[dict] | None = None, graph_rows: list[dict] | None = None) -> str:
+    """The front page for a signed-in reader, or /archive (Kea 1.56): the Kea graphs the reader may open (graph_rows:
+    {name, title, url, role}; Kea 1.57; with one, it is itself the front page), live projects, and the archive of
+    earlier ones. person: {orcid, name, status}."""
     orcid = person.get("orcid", "")
     name = person.get("name") or orcid
     status = person.get("status", "")
@@ -220,17 +220,18 @@ def reader_page(hub_title: str, domain: str, person: dict, rows: list[dict], pub
     if status == "blocked":
         parts.append("<p class='notice'>This ORCID iD may not use this hub. Public projects stay readable.</p>")
     elif status != "approved":
-        parts.append("<p class='notice'>Your sign-in waits for approval by the hub's administrator. Once approved, "
-                     "your projects appear here.</p>")
-    if kea3_title:
+        parts.append("<p class='notice'>You have no access yet. Send your ORCID iD to the director of the graph you "
+                     "work in (or the hub's administrator); once they add it, it appears here.</p>")
+    if graph_rows:
         parts.append("<h2>Kea</h2>")
-        parts.append(f"<div class='scroll'><table><tbody><tr><td><a href='/'>{_esc(kea3_title)}</a><span class='sub'>"
-                     "the lab's research graph: its claims, their evidence and the story</span></td></tr>"
-                     "</tbody></table></div>")
+        parts.append("<div class='scroll'><table><thead><tr><th>Graph</th><th>Your role</th></tr></thead><tbody>"
+                     + "".join(f"<tr><td><a href='{_esc(row['url'])}'>{_esc(row['title'])}</a></td>"
+                               f"<td>{_esc(row['role'])}</td></tr>" for row in graph_rows)
+                     + "</tbody></table></div>")
     live = [row for row in rows if not row.get("archived")]
     archived = [row for row in rows if row.get("archived")]
     archived_names = {row["name"] for row in archived}
-    if live or not rows:
+    if live or not (rows or graph_rows):
         parts.append("<h2>Your projects</h2>")
         parts.append(_project_table(live) if live else "<p class='empty'>No project gives you a role yet.</p>")
     old_kea2 = [row for row in kea2_rows or [] if row["project"] in archived_names]
