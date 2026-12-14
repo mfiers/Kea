@@ -55,7 +55,12 @@ TOOLS_CACHE_SECONDS = 300
 # Kea3 tools that change the graph; a read-only link does not get them
 WRITE_TOOLS = {"add", "edit", "link", "promote", "start_review", "resolve_objection", "react", "comment_handled",
                "add_result", "save_conversation", "capture_handled", "attach", "upload_link",
-               "unlink", "resolve_theme"}   # Kea3 0.10: remove or replace a link, one ruling on a theme
+               "unlink", "resolve_theme",   # Kea3 0.10: remove or replace a link, one ruling on a theme
+               "request_run", "job_action", "worker"}   # Kea3 0.13: jobs run by workers on the data machine
+# Kea3 tools that only read (Kea3 before 0.13 does not mark them). Since Kea 1.60 a tool counts as reading only when
+# it is listed here or Kea3 marks it readOnlyHint: a tool the hub does not know is treated as one that writes.
+READ_TOOLS = {"brief", "show", "context", "find", "attention", "ladder", "settled", "inbox", "files", "conversations",
+              "conversation", "list_promises", "query_promise", "find_entity", "lookup_entity", "jobs_overview"}
 # Kea3's upload links name this placeholder; the hub puts its own address there (Kea 1.50)
 UPLOAD_BASE = "KEA3_UPLOAD_BASE"
 UPLOAD_MAX_BYTES = 2_000_000   # the hub's own cap on an upload body; Kea3 applies its limit (1 MB by default)
@@ -82,7 +87,9 @@ INSTRUCTIONS = (
     "text files and records, kea3_upload_link for other files up to 1 MB, sent from your sandbox with curl). Save the conversation with kea3_save_conversation as the working rules in "
     "kea3_brief say (by default without asking, at each logical progression point of a conversation that uses Kea3): "
     "the exchange as faithfully as you have it, never a summary in its place; Kea3 then checks how much of it the "
-    "graph holds.")
+    "graph holds. Chats prepare, workers run: never compute an analysis in the chat; ask for a survey, probe or test "
+    "to run with kea3_request_run (or kea3_edit with status \"run\"), and tell the person about jobs that wait for "
+    "them (kea3_jobs_overview; held jobs and workers' questions show in kea3_brief).")
 
 _caches: dict[str, dict] = {}     # per graph: {"tools", "time", "error"}
 
@@ -151,9 +158,18 @@ def graph_role(hub, book: accounts.Accounts, config: dict, orcid: str = "", proj
     return role if role and accounts.rank(role) >= accounts.rank(str(config.get("role") or "pi")) else ""
 
 
-def tool_allowed(name: str, role: str, sign: bool) -> bool:
-    """May a link with this role on the graph (and signing or not) use Kea3's tool ``name``?"""
-    if name not in WRITE_TOOLS:
+def writes(name: str, tool: dict | None = None) -> bool:
+    """Does Kea3's tool ``name`` change the graph? Unknown tools do, unless Kea3 marks them read-only."""
+    if name in WRITE_TOOLS:
+        return True
+    if name in READ_TOOLS:
+        return False
+    return ((tool or {}).get("annotations") or {}).get("readOnlyHint") is not True
+
+
+def tool_allowed(name: str, role: str, sign: bool, tool: dict | None = None) -> bool:
+    """May a link with this role on the graph (and signing or not) use Kea3's tool ``name`` (as Kea3 lists it)?"""
+    if not writes(name, tool):
         return accounts.rank(role) >= accounts.rank("auditor")
     if not sign:
         return False
@@ -225,7 +241,7 @@ def tools_for(server, sign: bool) -> list[dict]:
     offered = []
     for tool in upstream:
         name = str(tool.get("name") or "")
-        if not name or not tool_allowed(name, role, sign):
+        if not name or not tool_allowed(name, role, sign, tool):
             continue
         schema = json.loads(json.dumps(tool.get("inputSchema") or {"type": "object", "properties": {}}))
         properties = schema.get("properties") or {}
@@ -256,14 +272,14 @@ def call(server, tool: str, args: dict) -> str:
     if name == "status":
         upstream_tools(config)
         return _cache_of(config)["error"] or f"Kea ({title(config)}) can be reached."
-    if name in WRITE_TOOLS and not server.link.get("sign"):
+    upstream = {str(item.get("name")): item for item in upstream_tools(config)}
+    if writes(name, upstream.get(name)) and not server.link.get("sign"):
         raise Refusal("this link reads only")
     role = server.graph_role(config)
-    if not tool_allowed(name, role, True):
+    if not tool_allowed(name, role, True, upstream.get(name)):
         raise Refusal(f"on {title(config)} you are {accounts.role_label(role)}: "
                       + ("you can rate and leave notes, not change the graph" if role == "reviewer" else
                          "you can read, not write"))
-    upstream = {str(item.get("name")): item for item in upstream_tools(config)}
     properties = ((upstream.get(name) or {}).get("inputSchema") or {}).get("properties") or {}
     arguments = {key: value for key, value in (args or {}).items() if key not in ("person", "via")}
     if "person" in properties and (name in PERSON_TOOLS or args.get("quote") or args.get("person")):

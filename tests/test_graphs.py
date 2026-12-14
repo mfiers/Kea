@@ -238,3 +238,11 @@ def test_kea3_s_write_tools_need_a_writing_role():
         assert not kea3link.tool_allowed(name, "auditor", True) and not kea3link.tool_allowed(name, "reviewer", True)
         assert kea3link.tool_allowed(name, "pi", True) and not kea3link.tool_allowed(name, "pi", False)
     assert kea3link.tool_allowed("context", "auditor", False)                # reading the discussion around a node
+    for name in ("request_run", "job_action", "worker"):                     # Kea3 0.13: jobs
+        assert not kea3link.tool_allowed(name, "reviewer", True) and kea3link.tool_allowed(name, "pi", True)
+    assert kea3link.tool_allowed("jobs_overview", "auditor", False)
+    # a tool the hub does not know writes, unless Kea3 marks it read-only
+    assert not kea3link.tool_allowed("new_tool", "auditor", False, {"name": "new_tool"})
+    assert not kea3link.tool_allowed("new_tool", "pi", False, {"annotations": {"readOnlyHint": False}})
+    assert kea3link.tool_allowed("new_tool", "pi", True, {"annotations": {"readOnlyHint": False}})
+    assert kea3link.tool_allowed("new_tool", "auditor", False, {"annotations": {"readOnlyHint": True}})
