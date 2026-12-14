@@ -513,7 +513,7 @@ SCRIPT = r"""
   const CONF = JSON.parse(document.getElementById('kea3-conf').textContent);
   const LANES = CONF.lanes, COLOURS = CONF.colours, EDGES = CONF.edges, LEVELS = CONF.levels;
   const graphChoice = document.getElementById('k3-graph'), viewChoice = document.getElementById('k3-view');
-  if (graphChoice) graphChoice.onchange = () => { location.href = '/g/' + encodeURIComponent(graphChoice.value) + '/'; };
+  if (graphChoice) graphChoice.onchange = () => { location.href = graphChoice.value; };
   if (viewChoice) viewChoice.onchange = () => { location.href = CONF.base + '/?view=' + encodeURIComponent(viewChoice.value) + location.hash; };
   const kindOf = n => n.entity ? 'entity' : n.kind;
   const byId = Object.fromEntries(DATA.nodes.map(n => [n.id, n]));
@@ -1626,7 +1626,8 @@ def _view_options(views: list[str], current: str) -> str:
 
 
 def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign_out_url: str, base: str = "/g/lab",
-         graph_title: str = "", role: str = "pi", graphs: list[dict] | None = None, view: str = "") -> str:
+         graph_title: str = "", role: str = "pi", graphs: list[dict] | None = None, view: str = "",
+         graph_name: str = "") -> str:
     """A graph's page (/g/<name>/): claims, story and the reading view with notes in the margin, keys everywhere.
     With several graphs a menu switches between those the person may open; with views a menu filters to one (Kea 1.57).
     An auditor reads only: no rating, notes or rejects."""
@@ -1638,9 +1639,10 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
     reasoning = [node for node in nodes if not node.get("entity")]
     name = graph_title or str(graph.get("name") or "Kea")
     can_react = role in ("reviewer", "pi", "director")
-    current = base.rsplit("/", 1)[-1]
+    current = graph_name or base.rsplit("/", 1)[-1]
     graph_menu = ("<select id='k3-graph' aria-label='Graph'>" + "".join(
-        f"<option value='{_esc(item['name'])}'{' selected' if item['name'] == current else ''}>{_esc(item['title'])}</option>"
+        f"<option value='{_esc(item.get('url') or '/g/' + item['name'] + '/')}'"
+        f"{' selected' if item['name'] == current else ''}>{_esc(item['title'])}</option>"
         for item in graphs) + "</select>") if graphs and len(graphs) > 1 else ""
     views = [str(item) for item in graph.get("views") or []]
     yours = for_you(graph, person)
@@ -1954,11 +1956,10 @@ def _role_form(token: str, orcid: str, current: str, action: str, label: str = "
 
 
 def access_page(hub_title: str, domain: str, person: str, config: dict, people: list[dict], waiting: list[dict],
-                token: str, me: str, banner: tuple[bool, str] | None, sign_out_url: str) -> str:
-    """/g/<name>/access (Kea 1.57): who may open the graph and what they may do, per ORCID iD, for its director."""
+                token: str, me: str, banner: tuple[bool, str] | None, sign_out_url: str, base: str = "") -> str:
+    """…/access (Kea 1.57): who may open the graph and what they may do, per ORCID iD, for its director."""
     from kea.feedback.accounts import GRAPH_ROLE_TEXT
     name = str(config["name"])
-    base = f"/g/{name}"
     action = f"{base}/access"
     title = str(config.get("title") or name)
     right = (f"<a href='{base}/'>Claims</a><a href='/kea3/help#graphs'>Help</a><span class='who'>{_esc(person)}</span>"

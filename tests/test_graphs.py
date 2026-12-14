@@ -70,10 +70,10 @@ def test_each_graph_has_its_own_people(demo, monkeypatch, upstream):
     assert refused.status_code == 403 and "no access to Fiers lab" in refused.text and ANN in refused.text
     assert role(the_hub, ANN, "s100", "auditor") == 0
     # an auditor reads s100 (/ leads there), cannot rate or note, and still has no access to lab
-    assert ann.get("/", follow_redirects=False).headers["location"] == "/g/s100/"
+    assert ann.get("/", follow_redirects=False).headers["location"] == "https://s100.keahub.example/"
     page = ann.get("/g/s100/").text
     assert ">S100 group</h1>" in page and "class='k3 ro'" in page and '"canReact": false' in page
-    assert "href='/g/s100/access'" not in page and "id='k3-graph'" not in page
+    assert "href='/access'" not in page and "id='k3-graph'" not in page
     answer = ann.post("/g/s100/react", json={"token": token_of(page), "node": "Q1", "kind": "support", "level": 4})
     assert answer.status_code == 403 and "can read this graph" in answer.json()["text"]
     assert ann.get("/g/lab/").status_code == 403
@@ -88,12 +88,12 @@ def test_each_graph_has_its_own_people(demo, monkeypatch, upstream):
     assert crossed.status_code == 403
     # two graphs: a menu switches; / opens the last one opened
     lab = ann.get("/g/lab/").text
-    assert "id='k3-graph'" in lab and "<option value='s100'>S100 group</option>" in lab
-    assert ann.get("/", follow_redirects=False).headers["location"] == "/g/lab/"
+    assert "id='k3-graph'" in lab and "<option value='https://s100.keahub.example/'>S100 group</option>" in lab
+    assert ann.get("/", follow_redirects=False).headers["location"] == "https://lab.keahub.example/"
     front = ann.get("/archive").text
-    assert "href='/g/lab/'>Fiers lab</a>" in front and "href='/g/s100/'>S100 group</a>" in front
+    assert "href='https://lab.keahub.example/'>Fiers lab</a>" in front and "href='https://s100.keahub.example/'>S100 group</a>" in front
     # the old addresses lead to the first graph
-    assert ann.get("/kea3/chats", follow_redirects=False).headers["location"] == "/g/lab/chats"
+    assert ann.get("/kea3/chats", follow_redirects=False).headers["location"] == "https://lab.keahub.example/chats"
     # taken away
     assert role(the_hub, ANN, "lab", "none") == 0 and ann.get("/g/lab/").status_code == 403
 
@@ -106,7 +106,7 @@ def test_a_director_decides_who_has_access(demo, monkeypatch, upstream):
     assert role(the_hub, ANN, "lab", "director") == 0
     ann = sign_in(app, monkeypatch, ANN, "Josiah Carberry")
     page = ann.get("/g/lab/").text
-    assert "href='/g/lab/access'>Access</a>" in page
+    assert "href='/access'>Access</a>" in page
     access = ann.get("/g/lab/access")
     assert access.status_code == 200 and "Asked for access · 1" in access.text and "Bea Smith" in access.text
     token = re.search(r"name='token' value='([^']+)'", access.text).group(1)
@@ -188,3 +188,44 @@ def test_views_and_handles_helpers():
     rows = kea3web.for_you(VIEW_GRAPH, "Josiah Carberry")
     assert [row["id"] for row in rows] == ["Q1"]
     assert kea3web.for_you(VIEW_GRAPH, "Bea Smith") == []
+
+
+def test_a_graph_has_its_own_subdomain_and_takes_over_an_archived_name(demo, monkeypatch, upstream):
+    """Kea 1.58: each graph at https://<name>.<domain>/, signed in there through the apex (a code, then the graph's
+    own cookie); /g/<name>/ leads there. A graph named like a project takes its subdomain: the project's site moves to
+    <url>/p/<name>/ and its old page addresses lead there."""
+    the_hub, app, _ = hub_with_orcid(demo, monkeypatch, ANN)
+    token_file = the_hub.folder / "kea3-token"
+    token_file.write_text(TOKEN)
+    (the_hub.folder / "kea3.yaml").write_text(yaml.safe_dump({"graphs": {
+        "fierslab": {"url": upstream, "token_file": str(token_file), "title": "Fiers lab"},
+        "demo": {"url": upstream, "token_file": str(token_file), "title": "Demo graph"}}}))
+    the_hub.set_archived("demo", True)
+    assert role(the_hub, ANN, "fierslab", "pi") == 0
+    ann = sign_in(app, monkeypatch, ANN, "Josiah Carberry")
+    lab = TestClient(app, base_url="https://fierslab.keahub.example")
+    first = lab.get("/", follow_redirects=False)                       # no cookie here yet: through the apex
+    assert first.status_code == 303 and first.headers["location"].startswith("https://keahub.example/auth/login?return=")
+    hop = ann.get(first.headers["location"], follow_redirects=False)    # the apex session: a one-time code
+    assert hop.headers["location"].startswith("https://fierslab.keahub.example/auth/finish?code=")
+    finish = lab.get(hop.headers["location"], follow_redirects=False)
+    assert finish.status_code == 303 and "kea_account=" in finish.headers["set-cookie"]
+    assert lab.get(hop.headers["location"]).status_code == 400          # a code works once
+    page = lab.get("/").text
+    assert ">Fiers lab</h1>" in page and '"base": ""' in page and "href='/chats'" in page
+    assert lab.get("/kea3/marked.min.js").status_code == 200
+    assert lab.get("/archive", follow_redirects=False).headers["location"] == "https://keahub.example/archive"
+    assert lab.get("/nothing-here").status_code == 404
+    assert ann.get("/g/fierslab/", follow_redirects=False).headers["location"] == "https://fierslab.keahub.example/"
+    # the graph demo took the archived project's subdomain
+    assert the_hub.displaced("demo") and the_hub.site_url("demo") == "https://keahub.example/p/demo"
+    old = TestClient(app, base_url="https://demo.keahub.example").get("/index.html?x=1", follow_redirects=False)
+    assert old.status_code == 308 and old.headers["location"] == "https://keahub.example/p/demo/index.html?x=1"
+    archived = ann.get("/p/demo/", follow_redirects=False)
+    assert archived.status_code != 308                                   # served here now, not sent to the subdomain
+    no_role = TestClient(app, base_url="https://demo.keahub.example")
+    hop = ann.get(no_role.get("/", follow_redirects=False).headers["location"])
+    assert hop.status_code == 403 and "No access yet" in hop.text and "Demo graph" in hop.text
+    # signing out on the graph signs out of the hub
+    out = lab.get("/auth/logout", follow_redirects=False)
+    assert out.headers["location"].startswith("https://keahub.example/auth/logout?return=")

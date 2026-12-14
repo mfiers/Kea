@@ -160,13 +160,28 @@ class Hub:
         return str(self.settings().get("project_domain") or "").strip().lower().strip(".")
 
     def site_url(self, name: str) -> str:
-        """The public address of a project's site: its subdomain, or <url>/p/<name>."""
+        """The public address of a project's site: its subdomain, or <url>/p/<name> (also when a Kea graph of the
+        same name took the subdomain, Kea 1.58)."""
+        url = str(self.settings().get("url", "")).rstrip("/")
+        domain = self.project_domain()
+        if domain and not self.displaced(name):
+            scheme = url.split("://")[0] if "://" in url else "https"
+            return f"{scheme}://{name}.{domain}"
+        return f"{url}/p/{name}"
+
+    def displaced(self, name: str) -> bool:
+        """A project whose subdomain a Kea graph of the same name took (Kea 1.58): its site is at <url>/p/<name>,
+        and old links to the subdomain lead there."""
+        return bool(self.project_domain()) and name in kea3link.graphs(self)
+
+    def graph_url(self, name: str) -> str:
+        """The address of a Kea graph: its subdomain (Kea 1.58), or <url>/g/<name> without project_domain."""
         url = str(self.settings().get("url", "")).rstrip("/")
         domain = self.project_domain()
         if domain:
             scheme = url.split("://")[0] if "://" in url else "https"
             return f"{scheme}://{name}.{domain}"
-        return f"{url}/p/{name}"
+        return f"{url}/g/{name}"
 
     def ids_of(self, name: str, site: Path | None = None) -> dict:
         try:
@@ -616,7 +631,11 @@ class HubApp:
         domain = self.hub.project_domain()
         host = Request(scope).headers.get("host", "").split(":")[0].lower().rstrip(".")
         if domain and host.endswith("." + domain) and host not in ("www." + domain,):
-            name = host[:-len(domain) - 1]           # <name>.<domain>: that project's site at the root
+            name = host[:-len(domain) - 1]           # <name>.<domain>: a Kea graph, else that project's site
+            if kea3link.GRAPH_NAME.match(name) and kea3link.settings(self.hub, name) is not None:
+                response = await self.graph_host(name, path, Request(scope, receive))
+                await response(scope, receive, send)
+                return
             if not NAME.match(name) or self.hub.config(name) is None:
                 log.info("unknown site %s (%s)", host, (scope.get("client") or ("?",))[0])
                 await PlainTextResponse("no such site", status_code=404)(scope, receive, send)
@@ -669,7 +688,14 @@ class HubApp:
                                headers={"Cache-Control": "public, max-age=86400"})(scope, receive, send)
             return
         if graph_match := re.match(r"^/g/([^/]+)(/.*)?$", path):     # a Kea graph (several since Kea 1.57)
-            response = await self.graph_route(Request(scope, receive), graph_match.group(1), graph_match.group(2) or "")
+            graph_name, rest = graph_match.group(1), graph_match.group(2) or ""
+            if (domain and scope.get("method") in ("GET", "HEAD") and kea3link.GRAPH_NAME.match(graph_name)
+                    and kea3link.settings(self.hub, graph_name) is not None):     # on its subdomain since Kea 1.58
+                query = scope.get("query_string", b"").decode()
+                target = self.hub.graph_url(graph_name) + (rest or "/") + (f"?{query}" if query else "")
+                await RedirectResponse(target, status_code=308)(scope, receive, send)
+                return
+            response = await self.graph_route(Request(scope, receive), graph_name, rest)
             await response(scope, receive, send)
             return
         if legacy := re.match(r"^/kea3/(react|chats|chat/chat-\d{1,9}|file/A\d{1,9}|upload/[A-Za-z0-9_-]{20,64})$", path):
@@ -680,7 +706,7 @@ class HubApp:
                 return
             rest = "/" + legacy.group(1)
             if scope.get("method") in ("GET", "HEAD") and not rest.startswith("/upload/"):
-                await RedirectResponse(f"/g/{first['name']}{rest}", status_code=302)(scope, receive, send)
+                await RedirectResponse(self.hub.graph_url(first["name"]) + rest, status_code=302)(scope, receive, send)
                 return
             response = await self.graph_route(Request(scope, receive), first["name"], rest)
             await response(scope, receive, send)
@@ -706,14 +732,14 @@ class HubApp:
         if not NAME.match(name) or self.hub.config(name) is None:
             await PlainTextResponse("no such site", status_code=404)(scope, receive, send)
             return
-        if rest in ("/auth/finish", "/auth/logout") and not domain:
+        if rest in ("/auth/finish", "/auth/logout") and (not domain or self.hub.displaced(name)):
             await self.site_auth(name, rest, Request(scope, receive), f"/p/{name}/")(scope, receive, send)
             return
         if rest is not None and rest.startswith("/hub/"):       # the agent API stays on the apex
             response = await self.agent_api(name, rest[len("/hub/"):], Request(scope, receive))
             await response(scope, receive, send)
             return
-        if domain and scope.get("method") in ("GET", "HEAD"):   # reader pages moved to the project's subdomain
+        if domain and scope.get("method") in ("GET", "HEAD") and not self.hub.displaced(name):   # on its subdomain
             query = scope.get("query_string", b"").decode()
             target = self.hub.site_url(name) + (rest or "/") + (f"?{query}" if query else "")
             await RedirectResponse(target, status_code=308)(scope, receive, send)
@@ -799,10 +825,46 @@ class HubApp:
                 return (name, path) if path.startswith("/") and not path.startswith("//") else None
         return None
 
+    def place_of(self, url: str) -> tuple[str, str] | None:
+        """(place, path) of a return address: a project site (its name) or a Kea graph on its subdomain ("g:<name>",
+        Kea 1.58)."""
+        if self.hub.project_domain():
+            for name in kea3link.graphs(self.hub):
+                base = self.hub.graph_url(name)
+                if url == base or url.startswith(base + "/"):
+                    path = url[len(base):] or "/"
+                    return (f"g:{name}", path) if path.startswith("/") and not path.startswith("//") else None
+        return self.project_of(url)
+
+    def may_open(self, orcid: str, place: str) -> bool:
+        """May this account open a place: a project (a role on it) or a graph ("g:<name>": a role on the graph)?"""
+        if place.startswith("g:"):
+            config = kea3link.settings(self.hub, place[2:])
+            return bool(config) and accounts.rank(self.graph_role(orcid, config)) >= accounts.rank("auditor")
+        return accounts.rank(self.accounts.role(orcid, place)) >= accounts.rank("auditor")
+
+    def no_graph_access(self, orcid: str, name: str) -> HTMLResponse:
+        """A signed-in account opened a graph it has no role on: say so, and list it for the graph's director."""
+        config = kea3link.settings(self.hub, name)
+        user = self.accounts.users().get(orcid) or {}
+        if config and user.get("status") != "blocked":
+            self.accounts.request_graph(orcid, config["name"])
+        log.info("kea graph %s: %s has no access (asked)", name, orcid)
+        title = kea3link.title(config) if config else name
+        return HTMLResponse(
+            "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>No access yet</title><body style='font:15px/1.5 system-ui;max-width:560px;margin:60px auto;"
+            f"padding:0 18px'><h1>No access yet</h1><p>You are signed in as <b>{html.escape(user.get('name', ''))}</b> "
+            f"(ORCID <code>{html.escape(orcid)}</code>). You have no access to {html.escape(title)} yet. Its "
+            "director sees that you asked; you can also send them your ORCID iD.</p>"
+            f"<p><a href='{html.escape(self.apex_url())}/'>Your page on this hub</a></p>", status_code=403,
+            headers={"Cache-Control": "no-store"})
+
     def finish_redirect(self, orcid: str, name: str, path: str) -> RedirectResponse:
         code = self.accounts.token("code", accounts.CODE_SECONDS, orcid=orcid, project=name,
                                    nonce=secrets.token_hex(12))
-        return RedirectResponse(f"{self.hub.site_url(name)}/auth/finish?code={urllib.parse.quote(code)}"
+        base = self.hub.graph_url(name[2:]) if name.startswith("g:") else self.hub.site_url(name)
+        return RedirectResponse(f"{base}/auth/finish?code={urllib.parse.quote(code)}"
                                 f"&next={urllib.parse.quote(path)}", status_code=303)
 
     # ---- the apex's own pages (feedback/landing.py) ----
@@ -833,7 +895,7 @@ class HubApp:
         access to one; for anyone else the front page."""
         session = self.apex_session(request) if accounts.orcid_settings() else None
         if session and (current := self.current_graph_for(str(session["orcid"]))):
-            return RedirectResponse(f"/g/{current['name']}/", status_code=302)
+            return RedirectResponse(self.hub.graph_url(current["name"]) + "/", status_code=302)
         return self.landing(request)
 
     def landing(self, request: Request) -> HTMLResponse:
@@ -862,7 +924,7 @@ class HubApp:
                 public.append(self.project_row(name))
         person = {"orcid": orcid, "name": user.get("name", ""), "status": user.get("status", "")}
         kea2_rows = kea2link.rows_for(self.hub, [row["name"] for row in rows if not row.get("pending")])
-        graph_rows = [{"name": config["name"], "title": kea3link.title(config), "url": f"/g/{config['name']}/",
+        graph_rows = [{"name": config["name"], "title": kea3link.title(config), "url": self.hub.graph_url(config["name"]) + "/",
                        "role": accounts.role_label(role)} for config, role in self.graphs_for(orcid)]
         return HTMLResponse(landing.reader_page(title, domain, person, rows, public, "/auth/logout", kea2_rows, graph_rows),
                             headers=headers)
@@ -933,9 +995,19 @@ class HubApp:
         chosen = self.accounts.current_graph(orcid)
         return next((config for config in mine if config["name"] == chosen), mine[0] if mine else None)
 
-    def kea3_account(self, request: Request, config: dict) -> tuple[str, str, str] | Response:
-        """(orcid, name, role) of a signed-in account with a role on this graph, or the response that says no."""
-        session = self.apex_session(request) if accounts.orcid_settings() else None
+    def kea3_account(self, request: Request, config: dict, on_host: bool = False) -> tuple[str, str, str] | Response:
+        """(orcid, name, role) of a signed-in account with a role on this graph, or the response that says no. On the
+        graph's subdomain (Kea 1.58) the session is the graph's own cookie, given by the apex after an ORCID sign-in."""
+        if on_host:
+            payload = self.accounts.current(self.accounts.verify(request.cookies.get(accounts.SITE_COOKIE, ""), "site"))
+            if not payload or payload.get("project") != f"g:{config['name']}":
+                query = request.url.query
+                here = self.hub.graph_url(config["name"]) + request.url.path + (f"?{query}" if query else "")
+                return RedirectResponse(f"{self.apex_url()}/auth/login?return={urllib.parse.quote(here, safe='')}",
+                                        status_code=303)
+            session = payload
+        else:
+            session = self.apex_session(request) if accounts.orcid_settings() else None
         if not session:
             return RedirectResponse("/auth/login", status_code=303)
         orcid = str(session["orcid"])
@@ -954,7 +1026,53 @@ class HubApp:
                                 status_code=403, headers={"Cache-Control": "no-store"})
         return orcid, str(user.get("name") or ""), role
 
-    async def graph_route(self, request: Request, name: str, rest: str) -> Response:
+    async def graph_host(self, name: str, path: str, request: Request) -> Response:
+        """https://<name>.<domain>/…: a Kea graph on its own subdomain (Kea 1.58). Its own sign-in (/auth/finish,
+        /auth/logout); the hub's shared files; addresses of the archived Kea 1 site that had this name lead to it."""
+        config = kea3link.settings(self.hub, name)
+        if path in ("/auth/finish", "/auth/logout"):
+            return self.graph_auth(config, path, request)
+        if path == "/kea3/marked.min.js":
+            return FileResponse(MARKED_FILE, media_type="text/javascript", headers={"Cache-Control": "public, max-age=86400"})
+        if path in (landing.LOGO, "/favicon.ico"):
+            return FileResponse(LOGO_FILE, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+        if path in ("/archive", "/help", "/kea3/help"):
+            return RedirectResponse(self.apex_url() + path, status_code=302)
+        ours = path in ("/", "/react", "/chats", "/access") or re.fullmatch(
+            r"/(chat/chat-\d{1,9}|file/A\d{1,9}|upload/[A-Za-z0-9_-]{20,64})", path)
+        if not ours:
+            if self.hub.config(name) is not None:     # a page of the archived site that had this address
+                query = request.url.query
+                return RedirectResponse(self.hub.site_url(name) + path + (f"?{query}" if query else ""), status_code=308)
+            return PlainTextResponse("not found", status_code=404)
+        return await self.graph_route(request, name, path, on_host=True)
+
+    def graph_auth(self, config: dict, path: str, request: Request) -> Response:
+        """On a graph's subdomain: a one-time code from the apex becomes the graph's own session; or sign out (of the
+        hub and everywhere)."""
+        place = f"g:{config['name']}"
+        if path == "/auth/logout":
+            payload = self.accounts.verify(request.cookies.get(accounts.SITE_COOKIE, ""), "site")
+            if payload:
+                self.accounts.sign_out(str(payload.get("orcid")))
+            back = self.hub.graph_url(config["name"]) + "/"
+            response = RedirectResponse(f"{self.apex_url()}/auth/logout?return={urllib.parse.quote(back, safe='')}",
+                                        status_code=303)
+            response.delete_cookie(accounts.SITE_COOKIE, path="/")
+            return response
+        payload = self.accounts.verify(request.query_params.get("code", ""), "code")
+        if not payload or payload.get("project") != place or not self.accounts.use_code(str(payload.get("nonce"))):
+            log.info("sign-in code for graph %s refused (expired, used or for another site)", config["name"])
+            return PlainTextResponse("sign-in code expired or already used; start again", status_code=400)
+        next_path = request.query_params.get("next", "/")
+        next_path = next_path if next_path.startswith("/") and not next_path.startswith("//") else "/"
+        response = RedirectResponse(next_path, status_code=303)
+        response.set_cookie(accounts.SITE_COOKIE,
+                            self.accounts.token("site", accounts.SESSION_DAYS * 86400, orcid=payload["orcid"], project=place),
+                            max_age=accounts.SESSION_DAYS * 86400, httponly=True, secure=True, samesite="lax", path="/")
+        return response
+
+    async def graph_route(self, request: Request, name: str, rest: str, on_host: bool = False) -> Response:
         """/g/<name>/…: one Kea graph. / its page (?view=<view> filters it), /react a rating or note, /chats and
         /chat/<id> its saved conversations, /file/A<n> a file, /upload/<ticket> the chat agent's upload, /access who
         may open it (its director)."""
@@ -967,22 +1085,22 @@ class HubApp:
         if upload_match := re.fullmatch(r"/upload/([A-Za-z0-9_-]{20,64})", rest):
             # a one-time upload link Kea3 gave the chat agent; its sandbox has no session, the link is the permission
             return await self.kea3_upload(request, config, upload_match.group(1))
-        who = self.kea3_account(request, config)
+        who = self.kea3_account(request, config, on_host)
         if isinstance(who, Response):
             return who
+        base = "" if on_host else f"/g/{name}"
         if file_match := re.fullmatch(r"/file/(A\d{1,9})", rest):
             return await self.kea3_file(request, config, file_match.group(1))
         if rest == "/access":
-            return await self.graph_access(request, config, who)
+            return await self.graph_access(request, config, who, base)
         if rest in ("/", "/react", "/chats") or re.fullmatch(r"/chat/chat-\d{1,9}", rest):
-            return await self.kea3_page(request, config, rest, who)
+            return await self.kea3_page(request, config, rest, who, base)
         return PlainTextResponse("not found", status_code=404)
 
-    async def graph_access(self, request: Request, config: dict, who: tuple[str, str, str]) -> Response:
-        """/g/<name>/access: the graph's director gives and takes roles per ORCID iD (Kea 1.57)."""
+    async def graph_access(self, request: Request, config: dict, who: tuple[str, str, str], base: str) -> Response:
+        """…/access: the graph's director gives and takes roles per ORCID iD (Kea 1.57)."""
         orcid, account_name, role = who
         name = config["name"]
-        base = f"/g/{name}"
         if role != "director":
             return PlainTextResponse("only the graph's director decides who has access", status_code=403)
         if request.method == "POST":
@@ -1024,7 +1142,7 @@ class HubApp:
         domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
         token = self.accounts.token("kea3access", kea3web.FORM_SECONDS, orcid=orcid, graph=name)
         return HTMLResponse(kea3web.access_page(str(settings.get("title") or "Kea hub"), domain, account_name or orcid,
-                                                config, people, waiting, token, orcid, banner, "/auth/logout"),
+                                                config, people, waiting, token, orcid, banner, "/auth/logout", base),
                             headers={"Cache-Control": "no-store"})
 
     async def kea3_upload(self, request: Request, config: dict, ticket: str) -> Response:
@@ -1064,14 +1182,14 @@ class HubApp:
             "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300",
             "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"})
 
-    async def kea3_page(self, request: Request, config: dict, path: str, who: tuple[str, str, str]) -> Response:
+    async def kea3_page(self, request: Request, config: dict, path: str, who: tuple[str, str, str],
+                        base: str) -> Response:
         """/g/<name>/: a graph, fetched live, to look at and read (?view= filters it to one view; remembered per
         account and graph); POST /g/<name>/react: a rating or a note (on the node or one passage of it), recorded as
         the signed-in person's, for a reviewer or higher (Kea 1.47; passages 1.49); /chats and /chat/<id>: the saved
         conversations and how much of each the graph holds (1.49)."""
         orcid, account_name, role = who
         name = config["name"]
-        base = f"/g/{name}"
         if path == "/react":
             if request.method != "POST":
                 return RedirectResponse(f"{base}/", status_code=303)
@@ -1130,11 +1248,12 @@ class HubApp:
             view = self.accounts.graph_view(orcid, name)
         if view and not any(item == view for item in graph.get("views") or []):
             view = ""                                 # a view no node carries any more
-        choices = [{"name": item["name"], "title": kea3link.title(item)} for item, _ in self.graphs_for(orcid)]
+        choices = [{"name": item["name"], "title": kea3link.title(item), "url": self.hub.graph_url(item["name"]) + "/"}
+                   for item, _ in self.graphs_for(orcid)]
         token = kea3web.form_token(self.accounts, orcid, name)
         return HTMLResponse(kea3web.page(title, domain, person, kea3web.in_view(graph, view), token, "/auth/logout",
                                          base=base, graph_title=kea3link.title(config), role=role, graphs=choices,
-                                         view=view), headers=headers)
+                                         view=view, graph_name=name), headers=headers)
 
     async def apex_auth(self, path: str, request: Request):
         settings = accounts.orcid_settings()
@@ -1144,10 +1263,10 @@ class HubApp:
         session = self.apex_session(request)
         if path == "/auth/check":                    # a project site asks: signed in here? in, or back without
             target = request.query_params.get("return", "")
-            place = self.project_of(target)
+            place = self.place_of(target)
             if place is None:
                 return PlainTextResponse("unknown return address", status_code=400)
-            if session and accounts.rank(self.accounts.role(session["orcid"], place[0])) >= accounts.rank("auditor"):
+            if session and self.may_open(session["orcid"], place[0]):
                 log.info("sign-in %s -> %s (hub session, no click)", session["orcid"], place[0])
                 return self.finish_redirect(session["orcid"], *place)
             return RedirectResponse(target, status_code=303)
@@ -1156,7 +1275,7 @@ class HubApp:
                 self.accounts.sign_out(session["orcid"])
                 log.info("sign-out %s (hub and every project site)", session["orcid"])
             target = request.query_params.get("return", "")
-            response = RedirectResponse(target if self.project_of(target) else self.apex_url() + "/", status_code=303)
+            response = RedirectResponse(target if self.place_of(target) else self.apex_url() + "/", status_code=303)
             response.delete_cookie(accounts.APEX_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
             return response
         if path == "/auth/login":
@@ -1166,12 +1285,14 @@ class HubApp:
                     return RedirectResponse(self.apex_url() + "/", status_code=303)
                 place = ("", "/")
             else:
-                place = self.project_of(target)
+                place = self.place_of(target)
                 if place is None:
                     return PlainTextResponse("unknown return address", status_code=400)
-                if session and accounts.rank(self.accounts.role(session["orcid"], place[0])) >= accounts.rank("auditor"):
+                if session and self.may_open(session["orcid"], place[0]):
                     log.info("sign-in %s -> %s (hub session)", session["orcid"], place[0])
                     return self.finish_redirect(session["orcid"], *place)
+                if session and place[0].startswith("g:"):      # signed in, but no role on that graph
+                    return self.no_graph_access(str(session["orcid"]), place[0][2:])
             log.info("sign-in for %s: sent to ORCID", place[0] or "the hub")
             state = self.accounts.token("state", 600, project=place[0], path=place[1])
             query = urllib.parse.urlencode({"client_id": settings["client_id"], "response_type": "code",
@@ -1198,7 +1319,9 @@ class HubApp:
         if not project:                              # signed in on the hub's own page (pending or not)
             log.info("sign-in %s (%s) -> the hub (%s)", orcid, user.get("name", ""), user.get("status", "?"))
             response = RedirectResponse(self.apex_url() + "/", status_code=303)
-        elif accounts.rank(self.accounts.role(orcid, project)) < accounts.rank("auditor"):
+        elif project.startswith("g:") and not self.may_open(orcid, project):
+            response = self.no_graph_access(orcid, project[2:])
+        elif not project.startswith("g:") and accounts.rank(self.accounts.role(orcid, project)) < accounts.rank("auditor"):
             self.accounts.request(orcid, project)
             log.info("sign-in %s (%s) for %s: waiting for approval (kea hub users approve %s --project %s)", orcid,
                      user.get("name", ""), project, orcid, project)
@@ -1211,8 +1334,7 @@ class HubApp:
                 f"<p><a href='{html.escape(self.apex_url())}/'>Your page on this hub</a> shows which projects you can "
                 "open and which wait for approval.</p>", status_code=403)
         else:
-            log.info("sign-in %s (%s) -> %s as %s", orcid, user.get("name", ""), project,
-                     self.accounts.role(orcid, project))
+            log.info("sign-in %s (%s) -> %s", orcid, user.get("name", ""), project)
             response = self.finish_redirect(orcid, project, state["path"])
         response.set_cookie(accounts.APEX_COOKIE, self.accounts.token("apex", accounts.SESSION_DAYS * 86400, orcid=orcid),
                             max_age=accounts.SESSION_DAYS * 86400, httponly=True, secure=True, samesite="lax", path="/")

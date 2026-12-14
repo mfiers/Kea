@@ -6,7 +6,8 @@ Nebula mesh. The hub offers those tools on each person's MCP link as ``kea3_<too
 passes the answer back. It interprets nothing; it only decides who may use Kea3 and fills in who is speaking.
 
 Configuration: ``<hub folder>/kea3.yaml`` (mode 600), written by the hub's administrator. Several graphs (Kea 1.57),
-each served by its own Kea3 service (one store each), each at ``/g/<name>/`` on the hub::
+each served by its own Kea3 service (one store each), each at ``https://<name>.<project_domain>/`` (Kea 1.58;
+``<url>/g/<name>/`` without project_domain)::
 
     graphs:
       fiers:                              # the graph's name, in its address (lower case, digits, -)
@@ -279,7 +280,7 @@ def call(server, tool: str, args: dict) -> str:
     if result.get("isError"):
         raise Refusal(text.replace(f"Error executing tool {name}: ", "") or "Kea3 refused the call")
     if UPLOAD_BASE in text:
-        text = text.replace(UPLOAD_BASE, str(server.hub.settings().get("url") or "").rstrip("/") + f"/g/{config['name']}")
+        text = text.replace(UPLOAD_BASE, server.hub.graph_url(config["name"]))
     return text
 
 
@@ -428,4 +429,4 @@ def switch(server, name: str) -> str:
     server.set_current_graph(name)
     role = accounts.role_label(server.graph_role(config))
     return (f"Kea graph {name} ({title(config)}) is now the current graph: the kea3_* tools act on it (your role: "
-            f"{role}). Call kea3_brief to start. The graph's page: /g/{name}/ on the hub.")
+            f"{role}). Call kea3_brief to start. The graph's page: {server.hub.graph_url(name)}/")

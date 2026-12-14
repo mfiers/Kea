@@ -261,7 +261,7 @@ def test_the_graph_page_shows_kea3_to_those_with_the_role(demo, monkeypatch, ups
     assert apex.get("/kea3", follow_redirects=False).headers["location"] == "/"   # Kea 1.56: the graph is the front page
     assert hub.main(["--dir", str(the_hub.folder), "users", "approve", "0000-0002-1825-0097", "pi", "--project",
                      "demo"]) == 0
-    assert "href='/g/lab/'>Lab graph</a>" in apex.get("/archive").text
+    assert "href='https://lab.keahub.example/'>Lab graph</a>" in apex.get("/archive").text
     page = apex.get("/")
     assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
     text = page.text
@@ -319,16 +319,16 @@ def test_saved_conversations_and_their_check_are_on_the_hub(demo, monkeypatch, u
     cannot inject HTML; an unknown one is a 404 (Kea 1.49)."""
     _, apex = kea3_web(demo, monkeypatch, upstream)
     listing = apex.get("/kea3/chats")
-    assert listing.status_code == 200 and "href='/g/lab/chat/chat-1'>Plaques and microglia</a>" in listing.text
+    assert listing.status_code == 200 and "href='/chat/chat-1'>Plaques and microglia</a>" in listing.text
     assert "<span class='v-missing'>2 missing</span>" in listing.text and "5 k characters" in listing.text
     page = apex.get("/kea3/chat/chat-1")
     assert page.status_code == 200 and "Two points are missing." in page.text
     assert "Missing from the graph · 1" in page.text and "no premise &lt;b&gt;" in page.text
-    assert "<a href='/g/lab/#Q1'>Q1</a>" in page.text and "<script>alert" not in page.text
+    assert "<a href='/#Q1'>Q1</a>" in page.text and "<script>alert" not in page.text
     assert apex.get("/kea3/chat/chat-2").status_code == 404
     assert apex.get("/kea3/chat/../graph.json").status_code == 404
     apex.cookies.clear()
-    assert apex.get("/g/lab/chat/chat-1", follow_redirects=False).headers["location"] == "/auth/login"
+    assert apex.get("/g/lab/chat/chat-1", follow_redirects=False).headers["location"] == "https://lab.keahub.example/chat/chat-1"
 
 
 def test_saving_a_conversation_through_the_link_is_the_link_persons(tmp_path, upstream):
@@ -470,7 +470,7 @@ def test_a_file_goes_up_by_the_upload_link_and_is_shown_to_those_with_the_role(d
     token, _ = mcp.Links(the_hub.folder).add("phone", True, 30, name="Mark Fiers", projects=["demo"])
     client = TestClient(hub.HubApp(the_hub), base_url="https://testserver")
     answer = call(client, token, "kea3_upload_link", node="R1", name="f.png", size=len(PNG), sha256="a" * 64)
-    url = the_hub.settings()["url"].rstrip("/") + f"/g/lab/upload/{UPLOAD_TICKET}"
+    url = f"https://lab.keahub.example/upload/{UPLOAD_TICKET}"
     assert url in answer[0] and not answer[1]
     anonymous = TestClient(hub.HubApp(the_hub), base_url="https://testserver")
     assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=PNG).text == "attached: A1 f.png"   # an old link
@@ -478,7 +478,9 @@ def test_a_file_goes_up_by_the_upload_link_and_is_shown_to_those_with_the_role(d
     assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=b"x").status_code == 400
     assert anonymous.put("/kea3/upload/short", content=PNG).status_code == 404
     assert anonymous.put(f"/kea3/upload/{UPLOAD_TICKET}", content=b"x" * 2_000_001).status_code == 413
-    assert anonymous.get("/g/lab/file/A1", follow_redirects=False).status_code == 303
+    assert anonymous.get("/g/lab/file/A1", follow_redirects=False).headers["location"] == "https://lab.keahub.example/file/A1"
+    signed_out = TestClient(hub.HubApp(the_hub), base_url="https://lab.keahub.example").get("/file/A1", follow_redirects=False)
+    assert signed_out.status_code == 303 and signed_out.headers["location"].startswith("https://keahub.example/auth/login?return=")
     figure = apex.get("/kea3/file/A1")
     assert figure.content == PNG and figure.headers["content-type"] == "image/png"
     assert figure.headers["content-disposition"].startswith("inline") and "sandbox" in figure.headers["content-security-policy"]
