@@ -54,7 +54,8 @@ LIST_TIMEOUT_SECONDS = 5
 TOOLS_CACHE_SECONDS = 300
 # Kea3 tools that change the graph; a read-only link does not get them
 WRITE_TOOLS = {"add", "edit", "link", "promote", "start_review", "resolve_objection", "react", "comment_handled",
-               "add_result", "save_conversation", "capture_handled", "attach", "upload_link"}
+               "add_result", "save_conversation", "capture_handled", "attach", "upload_link",
+               "unlink", "resolve_theme"}   # Kea3 0.10: remove or replace a link, one ruling on a theme
 # Kea3's upload links name this placeholder; the hub puts its own address there (Kea 1.50)
 UPLOAD_BASE = "KEA3_UPLOAD_BASE"
 UPLOAD_MAX_BYTES = 2_000_000   # the hub's own cap on an upload body; Kea3 applies its limit (1 MB by default)

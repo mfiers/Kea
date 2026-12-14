@@ -229,3 +229,12 @@ def test_a_graph_has_its_own_subdomain_and_takes_over_an_archived_name(demo, mon
     # signing out on the graph signs out of the hub
     out = lab.get("/auth/logout", follow_redirects=False)
     assert out.headers["location"].startswith("https://keahub.example/auth/logout?return=")
+
+
+def test_kea3_s_write_tools_need_a_writing_role():
+    from kea.feedback import kea3link
+
+    for name in ("unlink", "resolve_theme", "edit", "link"):
+        assert not kea3link.tool_allowed(name, "auditor", True) and not kea3link.tool_allowed(name, "reviewer", True)
+        assert kea3link.tool_allowed(name, "pi", True) and not kea3link.tool_allowed(name, "pi", False)
+    assert kea3link.tool_allowed("context", "auditor", False)                # reading the discussion around a node
