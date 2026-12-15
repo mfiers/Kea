@@ -1038,7 +1038,7 @@ class HubApp:
             return FileResponse(LOGO_FILE, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
         if path in ("/archive", "/help", "/kea3/help"):
             return RedirectResponse(self.apex_url() + path, status_code=302)
-        ours = path in ("/", "/react", "/chats", "/access") or re.fullmatch(
+        ours = path in ("/", "/react", "/chats", "/access", "/jobs", "/job") or re.fullmatch(
             r"/(chat/chat-\d{1,9}|file/A\d{1,9}|upload/[A-Za-z0-9_-]{20,64})", path)
         if not ours:
             if self.hub.config(name) is not None:     # a page of the archived site that had this address
@@ -1073,7 +1073,8 @@ class HubApp:
         return response
 
     async def graph_route(self, request: Request, name: str, rest: str, on_host: bool = False) -> Response:
-        """/g/<name>/…: one Kea graph. / its page (?view=<view> filters it), /react a rating or note, /chats and
+        """/g/<name>/…: one Kea graph. / its page (?view=<view> filters it), /react a rating or note, /jobs and /job
+        the job panel (1.61), /chats and
         /chat/<id> its saved conversations, /file/A<n> a file, /upload/<ticket> the chat agent's upload, /access who
         may open it (its director)."""
         config = kea3link.settings(self.hub, name) if kea3link.GRAPH_NAME.match(name) else None
@@ -1093,7 +1094,7 @@ class HubApp:
             return await self.kea3_file(request, config, file_match.group(1))
         if rest == "/access":
             return await self.graph_access(request, config, who, base)
-        if rest in ("/", "/react", "/chats") or re.fullmatch(r"/chat/chat-\d{1,9}", rest):
+        if rest in ("/", "/react", "/chats", "/jobs", "/job") or re.fullmatch(r"/chat/chat-\d{1,9}", rest):
             return await self.kea3_page(request, config, rest, who, base)
         return PlainTextResponse("not found", status_code=404)
 
@@ -1187,9 +1188,34 @@ class HubApp:
         """/g/<name>/: a graph, fetched live, to look at and read (?view= filters it to one view; remembered per
         account and graph); POST /g/<name>/react: a rating or a note (on the node or one passage of it), recorded as
         the signed-in person's, for a reviewer or higher (Kea 1.47; passages 1.49); /chats and /chat/<id>: the saved
-        conversations and how much of each the graph holds (1.49)."""
+        conversations and how much of each the graph holds (1.49); /jobs: the job panel, and POST /job: release a
+        held job, answer a worker's question or stop a job, for a PI or the director (1.61)."""
         orcid, account_name, role = who
         name = config["name"]
+        if path == "/job":
+            if request.method != "POST":
+                return RedirectResponse(f"{base}/jobs", status_code=303)
+            try:
+                form = await request.json()
+            except ValueError:
+                form = None
+            if not isinstance(form, dict):
+                return JSONResponse({"ok": False, "text": "Not done: the request was not understood."}, status_code=400)
+            ticket = self.accounts.verify(str(form.get("token") or ""), "kea3form")
+            if not ticket or ticket.get("orcid") != orcid or ticket.get("graph") != name:
+                return JSONResponse({"ok": False, "text": "This page was open too long or came from elsewhere; nothing "
+                                                          "was done. Reload it and try again."}, status_code=403)
+            if accounts.rank(role) < accounts.rank("pi"):
+                return JSONResponse({"ok": False, "text": "Not done: a PI or the director of this graph acts on "
+                                                          "jobs."}, status_code=403)
+            try:
+                line = await asyncio.to_thread(kea3link.job_action_web, config, account_name or orcid,
+                                               str(form.get("job") or ""), str(form.get("action") or ""),
+                                               str(form.get("text") or ""))
+            except kea3link.Refusal as refusal:
+                return JSONResponse({"ok": False, "text": f"Not done: {refusal}."})
+            log.info("kea graph %s: job %s %s by %s", name, form.get("job"), form.get("action"), orcid)
+            return JSONResponse({"ok": True, "text": line})
         if path == "/react":
             if request.method != "POST":
                 return RedirectResponse(f"{base}/", status_code=303)
@@ -1232,6 +1258,15 @@ class HubApp:
                 return HTMLResponse(kea3web.problem_page(title, domain, person, str(refusal), "/auth/logout"),
                                     status_code=404 if "no such" in str(refusal) else 503, headers=headers)
             return HTMLResponse(kea3web.conversation_page(title, domain, person, chat, "/auth/logout", base), headers=headers)
+        if path == "/jobs":
+            try:
+                panel = await asyncio.to_thread(kea3link.jobs, config)
+            except kea3link.Refusal as refusal:
+                return HTMLResponse(kea3web.problem_page(title, domain, person, str(refusal), "/auth/logout"),
+                                    status_code=503, headers=headers)
+            return HTMLResponse(kea3web.jobs_page(title, domain, person, panel, kea3web.form_token(self.accounts, orcid, name),
+                                                  "/auth/logout", base, graph_title=kea3link.title(config),
+                                                  can_act=accounts.rank(role) >= accounts.rank("pi")), headers=headers)
         try:
             graph = kea3link.graph(config)
         except kea3link.Refusal as refusal:

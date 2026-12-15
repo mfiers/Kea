@@ -45,6 +45,7 @@ FILES = {"/file/A1": (PNG, "image/png", "f.png"), "/file/A2": (b"<html><script>x
 class FakeKea3(BaseHTTPRequestHandler):
     received: list = []
     uploads: list = []
+    actions: list = []
 
     def do_POST(self):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -52,6 +53,17 @@ class FakeKea3(BaseHTTPRequestHandler):
             self.end_headers()
             return
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/job-action":                      # Kea3 0.14: the job panel's actions
+            FakeKea3.actions.append(message)
+            good = message.get("action") in ("release", "answer", "stop")
+            answer = {"ok": good, "text": f"{message.get('job_id')} for P2: done" if good else "not for this job"}
+            body = json.dumps(answer).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if message["method"] == "tools/list":
             result = {"tools": UPSTREAM_TOOLS}
         else:
@@ -96,7 +108,7 @@ class FakeKea3(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        known = {"/graph.json": GRAPH, "/conversation/chat-1.json": CHAT}
+        known = {"/graph.json": GRAPH, "/conversation/chat-1.json": CHAT, "/jobs.json": JOBS}
         body = json.dumps(known.get(self.path, {"error": "no such conversation"})).encode()
         self.send_response(200 if self.path in known else 404)
         self.send_header("Content-Type", "application/json")
@@ -136,12 +148,28 @@ CHAT = {"id": "chat-1", "title": "Plaques and microglia", "person": "Josiah Carb
         "report": ""}
 
 
+JOBS = {"jobs": [{"id": "job-2", "node": "P2", "node_title": "Quality and PIT <b>", "state": "waiting_person",
+                  "state_words": "waits for an answer from a person", "reason": "Which layer? <script>x</script>",
+                  "worker": "worker-1", "attempt": 1, "requested_by": "Mark Fiers", "created": "2026-12-15T08:00:00Z",
+                  "updated": "2026-12-15T08:10:00Z", "rerun_of": "", "datasets": ["F26/AAA"], "note": "astrocytes only",
+                  "result": "", "estimate_hours": None, "answers": [], "actions": ["answer", "stop"]},
+                 {"id": "job-1", "node": "P1", "node_title": "E13", "state": "done", "state_words": "done",
+                  "reason": "", "worker": "worker-1", "attempt": 1, "requested_by": "Mark Fiers",
+                  "created": "2026-12-14T22:00:00Z", "updated": "2026-12-14T22:08:00Z", "rerun_of": "",
+                  "datasets": ["F26/AAA"], "note": "", "result": "R24", "estimate_hours": 0.1, "answers": [],
+                  "actions": []}],
+        "workers": [{"id": "worker-1", "kind": "analysis/single-cell", "status": "active", "repository": "code",
+                     "limits": {"cores": 8}, "started_by": "Mark Fiers", "created": "2026-12-14T21:00:00Z"}],
+        "datasets": [{"id": "F26/AAA", "title": "Astrocytes", "access": "personal"}]}
+
+
 @pytest.fixture()
 def upstream():
     server = HTTPServer(("127.0.0.1", 0), FakeKea3)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     FakeKea3.received = []
+    FakeKea3.actions = []
     kea3link._caches.clear()
     yield f"http://127.0.0.1:{server.server_address[1]}/mcp"
     server.shutdown()
@@ -504,3 +532,39 @@ def test_the_page_opens_on_the_claims_and_each_claim_opens_on_its_evidence(demo,
     assert apex.get("/kea3/cytoscape.min.js").status_code == 404
     help_page = apex.get("/kea3/help").text
     assert "<h2>Claims</h2>" in help_page and "<h2>The graph</h2>" not in help_page
+
+
+def test_the_job_panel_reads_for_everyone_and_acts_for_a_pi(demo, monkeypatch, upstream):
+    """/jobs lists Kea3's jobs, what waits for a person, the workers and the datasets; a PI answers, releases and
+    stops with the page's token, recorded as the account's name; a reviewer reads only (Kea 1.61)."""
+    the_hub, apex = kea3_web(demo, monkeypatch, upstream, role="reviewer")
+    settings = yaml.safe_load((the_hub.folder / "kea3.yaml").read_text())
+    (the_hub.folder / "kea3.yaml").write_text(yaml.safe_dump({**settings, "role": "reviewer"}))  # reviewers may open it
+    kea3link._caches.clear()
+    graph = "https://lab.keahub.example"
+    page = apex.get(f"{graph}/jobs")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert "Waiting for a person · 1" in page.text and "Which layer? &lt;script&gt;" in page.text
+    assert "<script>x</script>" not in page.text and "Quality and PIT &lt;b&gt;" in page.text
+    assert "result <a href='/#R24'>R24</a>" in page.text and "analysis/single-cell" in page.text
+    assert "data-job-action" not in page.text and "A PI or the director of this graph releases" in page.text
+    token = json.loads(page.text.split("id='kea3-jobs'>", 1)[1].split("</script>", 1)[0])["token"]
+    refused = apex.post(f"{graph}/job", json={"token": token, "job": "job-2", "action": "stop"})
+    assert refused.status_code == 403 and not FakeKea3.actions
+    assert hub.main(["--dir", str(the_hub.folder), "users", "approve", "0000-0002-1825-0097", "pi", "--project",
+                     "demo"]) == 0
+    page = apex.get(f"{graph}/jobs").text
+    assert "data-job='job-2' data-job-action='answer'" in page and "data-job='job-1'" not in page
+    assert "href='/jobs'>Jobs</a>" in apex.get(f"{graph}/").text
+    token = json.loads(page.split("id='kea3-jobs'>", 1)[1].split("</script>", 1)[0])["token"]
+    done = apex.post(f"{graph}/job", json={"token": token, "job": "job-2", "action": "answer", "text": "layer 2/3"})
+    assert done.json() == {"ok": True, "text": "job-2 for P2: done"}
+    assert FakeKea3.actions[-1] == {"job_id": "job-2", "action": "answer", "text": "layer 2/3", "person": "Josiah Carberry"}
+    for bad, says in (({"action": "answer", "text": " "}, "write the answer"), ({"action": "delete"}, "unknown action"),
+                      ({"action": "stop", "job": "../graph.json"}, "no such job")):
+        answer = apex.post(f"{graph}/job", json={"token": token, "job": "job-2", **bad}).json()
+        assert not answer["ok"] and says in answer["text"]
+    assert len(FakeKea3.actions) == 1
+    forged = apex.post(f"{graph}/job", json={"token": "x", "job": "job-2", "action": "stop"})
+    assert forged.status_code == 403 and len(FakeKea3.actions) == 1
+    assert apex.get(f"{graph}/job", follow_redirects=False).status_code == 303

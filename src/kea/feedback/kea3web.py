@@ -23,6 +23,8 @@ hub fetches the whole graph live from Kea3 (``kea3link.graph``).
   via web; Claude takes notes and rejects up in the next conversation.
 - /kea3/chats and /kea3/chat/<id> (1.49) show the conversations the chat agent saved, each with Kea3's capture
   check: which of the points said the graph holds, partly holds, misses or distorts.
+- /jobs (1.61) is the job panel: jobs run by workers on the data machine (Kea3 0.14's jobs.json), what waits for a
+  person, the workers and the datasets; a PI or the director releases a held job, answers a worker or stops a job.
 
 Everything can be done from the keyboard, with the keys of Kea 1's graph where they mean the same. /kea3/help
 explains the pages.
@@ -1631,7 +1633,8 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
     """A graph's page (/g/<name>/): claims, story and the reading view with notes in the margin, keys everywhere.
     With several graphs a menu switches between those the person may open; with views a menu filters to one (Kea 1.57).
     An auditor reads only: no rating, notes or rejects."""
-    right = (f"<a class='wide' href='{base}/chats'>Conversations</a><a class='wide' href='/kea3/help'>Help</a>"
+    right = (f"<a class='wide' href='{base}/jobs'>Jobs</a><a class='wide' href='{base}/chats'>Conversations</a>"
+             f"<a class='wide' href='/kea3/help'>Help</a>"
              + (f"<a class='wide' href='{base}/access'>Access</a>" if role == "director" else "")
              + f"<a class='wide' href='/archive'>Archive</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
@@ -1766,6 +1769,136 @@ def conversations_page(hub_title: str, domain: str, person: str, graph: dict, si
            else "<p>No conversation saved yet.</p>")
         + "</div></div>")
     return _page(f"Conversations · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
+
+
+JOBS_SCRIPT = r"""
+(function () {
+  const CONF = JSON.parse(document.getElementById('kea3-jobs').textContent);
+  document.querySelectorAll('[data-job-action]').forEach(button => button.addEventListener('click', async () => {
+    const job = button.dataset.job, action = button.dataset.jobAction;
+    const box = document.getElementById('k3-text-' + job);
+    const text = box ? box.value : '';
+    if (action === 'answer' && !text.trim()) { box.focus(); return; }
+    if (action === 'stop' && !confirm('Stop ' + job + '? A running analysis is killed at its next check.')) return;
+    const out = document.getElementById('k3-out-' + job);
+    button.disabled = true;
+    let answer;
+    try {
+      const reply = await fetch(CONF.base + '/job', {method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({token: CONF.token, job, action, text})});
+      answer = await reply.json();
+    } catch (error) { answer = {ok: false, text: 'Not done: the hub could not be reached.'}; }
+    out.textContent = answer.text || '';
+    out.className = answer.ok ? 'out ok' : 'out problem';
+    if (answer.ok) setTimeout(() => location.reload(), 1200); else button.disabled = false;
+  }));
+})();
+"""
+
+JOBS_STYLE = """
+.k3 .job{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0;background:#fff}
+.k3 .job .q{white-space:pre-wrap;margin:6px 0}
+.k3 .job textarea{width:100%;box-sizing:border-box;min-height:64px;font:inherit;font-size:14px;margin:6px 0;
+  border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.k3 .job .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.k3 .out{font-size:13.5px}.k3 .out.ok{color:#2f6b3a}.k3 .out.problem{color:#a3342a}
+.k3 td.state{white-space:nowrap}.k3 .tablewrap{overflow-x:auto}
+"""
+
+
+def _job_meta(job: dict, base: str) -> str:
+    parts = [f"asked by {_esc(job.get('requested_by'))}"]
+    if job.get("worker"):
+        parts.append(f"{_esc(job['worker'])}, attempt {_esc(job.get('attempt'))}")
+    if job.get("datasets"):
+        parts.append("data " + _esc(", ".join(job["datasets"])))
+    if job.get("estimate_hours") not in (None, ""):
+        parts.append(f"estimated {_esc(job['estimate_hours'])} h")
+    if job.get("result"):
+        parts.append(f"result <a href='{base}/#{_esc(job['result'])}'>{_esc(job['result'])}</a>")
+    if job.get("rerun_of"):
+        parts.append(f"repeats {_esc(job['rerun_of'])}")
+    return " · ".join(parts)
+
+
+def jobs_page(hub_title: str, domain: str, person: str, panel: dict, token: str, sign_out_url: str,
+              base: str = "/g/lab", graph_title: str = "", can_act: bool = False) -> str:
+    """/g/<name>/jobs: the job panel (Kea 1.61). The runs of surveys, probes and tests by the workers on the data
+    machine: what waits for a person (a held job to release, a worker's question to answer), every job with its
+    state, the workers and the datasets. A PI or the director releases, answers and stops; others read."""
+    right = (f"<a href='{base}/'>Claims</a><a href='{base}/chats'>Conversations</a><a href='/kea3/help'>Help</a>"
+             f"<span class='who'>{_esc(person)}</span><a href='{_esc(sign_out_url)}'>Sign out</a>")
+    all_jobs = panel.get("jobs") or []
+    waiting = [job for job in all_jobs if job.get("state") in ("held", "waiting_person")]
+
+    def node_link(job: dict) -> str:
+        return (f"<a href='{base}/#{_esc(job.get('node'))}'>{_esc(job.get('node'))}</a> "
+                f"{_esc(job.get('node_title') or '')}")
+
+    def buttons(job: dict, actions: list[str]) -> str:
+        labels = {"release": "Release: let it run", "answer": "Send the answer", "stop": "Stop the job"}
+        return "".join(f"<button type='button' data-job='{_esc(job['id'])}' data-job-action='{action}'>"
+                       f"{labels[action]}</button>" for action in actions if action in labels)
+
+    cards = []
+    for job in waiting:
+        held = job["state"] == "held"
+        answers = "".join(f"<div class='meta'>Answered by {_esc(item.get('by'))}: {_esc(item.get('text'))}</div>"
+                          for item in job.get("answers") or [])
+        head = ("Held: the worker estimates this run is long; it waits until a person lets it run."
+                if held else "The worker asks:")
+        acts = ""
+        if can_act:
+            box = (f"<textarea id='k3-text-{_esc(job['id'])}' placeholder='"
+                   + ("Why it may run (optional)" if held else "Your answer for the worker") + "'></textarea>")
+            acts = box + f"<div class='acts'>{buttons(job, job.get('actions') or [])}<span class='out' id='k3-out-{_esc(job['id'])}'></span></div>"
+        cards.append(f"<div class='job'><div><b>{_esc(job['id'])}</b> for {node_link(job)}</div>"
+                     f"<div class='meta'>{_job_meta(job, base)}</div><div class='q'><b>{head}</b> "
+                     f"{'' if held else _esc(job.get('reason'))}</div>"
+                     + (f"<div class='meta'>{_esc(job.get('reason'))}</div>" if held and job.get("reason") else "")
+                     + answers + acts + "</div>")
+    rows = []
+    for job in all_jobs:
+        stop = ""
+        if can_act and "stop" in (job.get("actions") or []) and job.get("state") not in ("held", "waiting_person"):
+            stop = (f"{buttons(job, ['stop'])}<div class='out' id='k3-out-{_esc(job['id'])}'></div>")
+        note = f"<div class='meta'>Note: {_esc(job.get('note'))}</div>" if job.get("note") else ""
+        reason = (f"<div class='meta'>{_esc(str(job.get('reason') or '')[:300])}</div>"
+                  if job.get("reason") and job.get("state") != "done" else "")
+        rows.append(f"<tr><td><b>{_esc(job.get('id'))}</b></td><td>{node_link(job)}{note}</td>"
+                    f"<td class='state'>{_esc(job.get('state_words') or job.get('state'))}</td>"
+                    f"<td>{_job_meta(job, base)}{reason}</td>"
+                    f"<td class='n'>{_esc(str(job.get('updated') or '')[:16].replace('T', ' '))}</td><td>{stop}</td></tr>")
+    workers = "".join(
+        f"<tr><td><b>{_esc(item.get('id'))}</b></td><td>{_esc(item.get('kind'))}</td><td>{_esc(item.get('status'))}</td>"
+        f"<td>{_esc(item.get('repository'))}</td><td>"
+        + _esc(", ".join(f"{key} {value}" for key, value in (item.get("limits") or {}).items()))
+        + f"</td><td>{_esc(item.get('started_by'))}</td></tr>" for item in panel.get("workers") or [])
+    data = "".join(f"<tr><td><b>{_esc(item.get('id'))}</b></td><td>{_esc(item.get('title'))}</td>"
+                   f"<td>{_esc(item.get('access'))}</td></tr>" for item in panel.get("datasets") or [])
+    body = (
+        "<div class='k3'><div class='doc'><h1 class='page'>Jobs" + (f" · {_esc(graph_title)}" if graph_title else "")
+        + "</h1><p class='empty'>Surveys, probes and tests run by workers on the lab's data machine: a Claude session "
+        "writes the code on a synthetic sample, and the analysis runs on the real data in a sandbox without network. "
+        "A job starts once the node's review found no major objection; a long one waits here for a person. A chat asks "
+        "for a run."
+        + ("" if can_act else " A PI or the director of this graph releases, answers and stops jobs.") + "</p>"
+        + (f"<h2>Waiting for a person · {len(waiting)}</h2>{''.join(cards)}" if waiting else "")
+        + "<h2>All jobs</h2>"
+        + (f"<div class='tablewrap'><table class='list'><thead><tr><th>Job</th><th>Node</th><th>State</th><th>Details</th>"
+           f"<th>Changed</th><th></th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>" if rows
+           else "<p>No job yet.</p>")
+        + "<h2>Workers</h2>"
+        + (f"<div class='tablewrap'><table class='list'><thead><tr><th>Worker</th><th>Kind</th><th>Status</th>"
+           f"<th>Repository</th><th>Limits</th><th>Started by</th></tr></thead><tbody>{workers}</tbody></table></div>"
+           if workers else "<p>No worker yet.</p>")
+        + "<h2>Datasets a job can read</h2>"
+        + (f"<div class='tablewrap'><table class='list'><thead><tr><th>Dataset</th><th>Title</th><th>Access</th></tr>"
+           f"</thead><tbody>{data}</tbody></table></div>" if data else "<p>None registered.</p>")
+        + "</div></div>"
+        f"<script type='application/json' id='kea3-jobs'>{_json_for_script({'token': token, 'base': base})}</script>"
+        + (f"<script>{JOBS_SCRIPT}</script>" if can_act else ""))
+    return _page(f"Jobs · {hub_title}", hub_title, domain, right, f"<style>{STYLE}{JOBS_STYLE}</style>{body}")
 
 
 CHAT_SCRIPT = r"""
@@ -1929,6 +2062,13 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "in the graph, partly, missing, or said differently. <b>Conversations</b> in the menu shows them; Claude "
         "takes up what is missing in the next conversation. This is how we see whether talking builds the graph "
         "well.</p>"
+        "<h2>Jobs</h2>"
+        "<p>Surveys, probes and tests run on the lab's data machine, not in the chat. Ask Claude to run one (\"run "
+        "P12\"). A worker there writes the code on a synthetic copy of the data, then the analysis runs on the real "
+        "data in a sandbox without network, and the worker writes the result with the numbers the run produced. A job "
+        "starts once the node's review found no major objection. <b>Jobs</b> in the menu lists every job with its "
+        "state, the workers and the datasets. A long job waits there until a person lets it run, and a worker's "
+        "question waits for an answer; a PI or the director releases, answers or stops.</p>"
         f"<h2>Keys</h2><p>The pages work without a mouse, and on a phone by touch. The keys are those of Kea 1's graph "
         "where they mean the same.</p>"
         f"{keys_table('keys')}"

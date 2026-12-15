@@ -378,6 +378,48 @@ def file(config: dict, artefact_id: str) -> tuple[bytes, str, str]:
         raise Refusal("Kea3 cannot be reached from the hub now") from None
 
 
+def jobs(config: dict) -> dict:
+    """The job panel from Kea3 0.14: jobs (newest first, with the actions open to a person), workers, datasets; no
+    paths."""
+    try:
+        return _get(config, _base(config) + "jobs.json")
+    except Refusal as refusal:
+        if "HTTP 404" in str(refusal):
+            raise Refusal("this graph's Kea is older than 0.14 and has no job panel yet") from None
+        raise
+
+
+JOB_ACTIONS = ("release", "answer", "stop")
+
+
+def job_action_web(config: dict, person: str, job_id: str, action: str, text: str) -> str:
+    """A signed-in PI's or director's action on a job from the job panel: release a held job, answer a worker's
+    question, or stop a job; recorded by Kea3 as theirs (via web). Answers the job's new line."""
+    if action not in JOB_ACTIONS:
+        raise Refusal("unknown action")
+    if not re.fullmatch(r"job-\d{1,9}", job_id or ""):
+        raise Refusal("no such job")
+    if action == "answer" and not text.strip():
+        raise Refusal("write the answer first")
+    body = json.dumps({"job_id": job_id, "action": action, "text": text.strip()[:5000], "person": person}).encode()
+    request = urllib.request.Request(_base(config) + "job-action", data=body, method="POST",
+                                     headers={"Authorization": f"Bearer {_token(config)}",
+                                              "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            answer = json.loads(response.read().decode())
+    except urllib.error.HTTPError as error:
+        raise Refusal("this graph's Kea is older than 0.14" if error.code == 404
+                      else f"Kea3 answered HTTP {error.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise Refusal("Kea3 cannot be reached from the hub now") from None
+    except ValueError:
+        raise Refusal("Kea3 answered something that is not JSON") from None
+    if not isinstance(answer, dict) or not answer.get("ok"):
+        raise Refusal(str((answer or {}).get("text") or "Kea3 refused it") if isinstance(answer, dict) else "Kea3 refused it")
+    return str(answer.get("text") or "")
+
+
 WEB_REACTIONS = ("support", "reject", "comment")
 
 
