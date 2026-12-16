@@ -52,6 +52,8 @@ a{color:var(--accent)}
 .topbar img{width:30px;height:30px}
 .topbar .brand{font-weight:700;font-size:15px;color:#fff;text-decoration:none;display:flex;align-items:center;gap:10px}
 .topbar .domain{color:#aab3c5;font-size:13px}
+.topbar select.graphs{font:600 14px system-ui,sans-serif;color:#fff;background:#ffffff14;border:1px solid #4a5468;border-radius:6px;padding:4px 8px;max-width:min(260px,40vw);cursor:pointer}
+.topbar select.graphs:hover,.topbar select.graphs:focus{background:#ffffff26}.topbar select.graphs option{color:#1b2230;background:#fff}
 .topbar .version{color:#9aa3b2;font:500 11px/1 system-ui,sans-serif;border:1px solid #4a5468;border-radius:9px;padding:3px 7px;margin-left:10px;white-space:nowrap}
 .topbar .right{margin-left:auto;display:flex;gap:14px;align-items:center;font-size:14px;min-width:0}
 .topbar .right a{color:#fff}
@@ -112,12 +114,14 @@ def _esc(value: object) -> str:
     return html.escape(str(value or ""), quote=True)
 
 
-def _page(title: str, hub_title: str, domain: str, right: str, body: str, home: str = "/") -> str:
+def _page(title: str, hub_title: str, domain: str, right: str, body: str, home: str = "/", picker: str = "") -> str:
+    """A hub page: the top bar (brand, an optional graph menu, the domain, the version, the links on the right), the
+    body and the footer."""
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width,initial-scale=1'><title>{_esc(title)}</title>"
             f"<link rel='icon' href='{_esc(home.rstrip('/'))}{LOGO}' type='image/png'><style>{STYLE}</style></head><body>"
             f"<header class='topbar'><a class='brand' href='{_esc(home)}'><img src='{_esc(home.rstrip('/'))}{LOGO}' alt=''>"
-            f"{_esc(hub_title)}</a>"
+            f"{_esc(hub_title)}</a>{picker}"
             f"<span class='domain'>{_esc(domain)}</span><span class='version' title='This hub runs Kea {_esc(__version__)}'>"
             f"Kea {_esc(__version__)}</span><span class='right'>{right}</span></header>"
             f"<main>{body}<footer>Kea: {_esc(TAGLINE)} "

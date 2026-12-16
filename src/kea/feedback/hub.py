@@ -1251,13 +1251,16 @@ class HubApp:
         domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
         headers = {"Cache-Control": "no-store"}
         person = account_name or orcid
+        choices = [{"name": item["name"], "title": kea3link.title(item), "url": self.hub.graph_url(item["name"]) + "/"}
+                   for item, _ in self.graphs_for(orcid)]   # the graph menu in the top bar of every page of a graph
         if path.startswith("/chat/"):
             try:
                 chat = kea3link.conversation(config, path.rsplit("/", 1)[1])
             except kea3link.Refusal as refusal:
                 return HTMLResponse(kea3web.problem_page(title, domain, person, str(refusal), "/auth/logout"),
                                     status_code=404 if "no such" in str(refusal) else 503, headers=headers)
-            return HTMLResponse(kea3web.conversation_page(title, domain, person, chat, "/auth/logout", base), headers=headers)
+            return HTMLResponse(kea3web.conversation_page(title, domain, person, chat, "/auth/logout", base,
+                                                                  graphs=choices, graph_name=name), headers=headers)
         if path == "/jobs":
             try:
                 panel = await asyncio.to_thread(kea3link.jobs, config)
@@ -1266,14 +1269,16 @@ class HubApp:
                                     status_code=503, headers=headers)
             return HTMLResponse(kea3web.jobs_page(title, domain, person, panel, kea3web.form_token(self.accounts, orcid, name),
                                                   "/auth/logout", base, graph_title=kea3link.title(config),
-                                                  can_act=accounts.rank(role) >= accounts.rank("pi")), headers=headers)
+                                                  can_act=accounts.rank(role) >= accounts.rank("pi"),
+                                                  graphs=choices, graph_name=name), headers=headers)
         try:
             graph = kea3link.graph(config)
         except kea3link.Refusal as refusal:
             return HTMLResponse(kea3web.problem_page(title, domain, person, str(refusal), "/auth/logout"),
                                 status_code=503, headers=headers)
         if path == "/chats":
-            return HTMLResponse(kea3web.conversations_page(title, domain, person, graph, "/auth/logout", base),
+            return HTMLResponse(kea3web.conversations_page(title, domain, person, graph, "/auth/logout", base,
+                                                                  graphs=choices, graph_name=name),
                                 headers=headers)
         self.accounts.set_current_graph(orcid, name)
         if "view" in request.query_params:
@@ -1283,8 +1288,6 @@ class HubApp:
             view = self.accounts.graph_view(orcid, name)
         if view and not any(item == view for item in graph.get("views") or []):
             view = ""                                 # a view no node carries any more
-        choices = [{"name": item["name"], "title": kea3link.title(item), "url": self.hub.graph_url(item["name"]) + "/"}
-                   for item, _ in self.graphs_for(orcid)]
         token = kea3web.form_token(self.accounts, orcid, name)
         return HTMLResponse(kea3web.page(title, domain, person, kea3web.in_view(graph, view), token, "/auth/logout",
                                          base=base, graph_title=kea3link.title(config), role=role, graphs=choices,

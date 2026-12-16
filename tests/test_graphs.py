@@ -89,6 +89,10 @@ def test_each_graph_has_its_own_people(demo, monkeypatch, upstream):
     # two graphs: a menu switches; / opens the last one opened
     lab = ann.get("/g/lab/").text
     assert "id='k3-graph'" in lab and "<option value='https://s100.keahub.example/'>S100 group</option>" in lab
+    top = lab.split("<header class='topbar'>", 1)[1].split("</header>", 1)[0]
+    assert "id='k3-graph'" in top and "<h1 hidden" in lab  # in the hub's top bar (1.62), not in the graph's own bar
+    chats = ann.get("/g/lab/chats").text.split("</header>", 1)[0]
+    assert "<option value='https://s100.keahub.example/chats'>S100 group</option>" in chats
     assert ann.get("/", follow_redirects=False).headers["location"] == "https://lab.keahub.example/"
     front = ann.get("/archive").text
     assert "href='https://lab.keahub.example/'>Fiers lab</a>" in front and "href='https://s100.keahub.example/'>S100 group</a>" in front

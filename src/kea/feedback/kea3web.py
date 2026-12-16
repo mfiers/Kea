@@ -514,8 +514,7 @@ SCRIPT = r"""
   const DATA = JSON.parse(document.getElementById('kea3-data').textContent);
   const CONF = JSON.parse(document.getElementById('kea3-conf').textContent);
   const LANES = CONF.lanes, COLOURS = CONF.colours, EDGES = CONF.edges, LEVELS = CONF.levels;
-  const graphChoice = document.getElementById('k3-graph'), viewChoice = document.getElementById('k3-view');
-  if (graphChoice) graphChoice.onchange = () => { location.href = graphChoice.value; };
+  const viewChoice = document.getElementById('k3-view');
   if (viewChoice) viewChoice.onchange = () => { location.href = CONF.base + '/?view=' + encodeURIComponent(viewChoice.value) + location.hash; };
   const kindOf = n => n.entity ? 'entity' : n.kind;
   const byId = Object.fromEntries(DATA.nodes.map(n => [n.id, n]));
@@ -1627,6 +1626,18 @@ def _view_options(views: list[str], current: str) -> str:
     return "".join(options)
 
 
+def graph_picker(graphs: list[dict] | None, current: str, then: str = "") -> str:
+    """The graph menu in the hub's top bar (Kea 1.62; Mark, 16 December 2026), on every page of a graph, when the person
+    may open more than one: choosing a graph opens the same page there (then: "jobs", "chats"; empty: its claims)."""
+    if not graphs or len(graphs) < 2:
+        return ""
+    options = "".join(
+        f"<option value='{_esc((item.get('url') or '/g/' + item['name'] + '/') + then)}'"
+        f"{' selected' if item['name'] == current else ''}>{_esc(item['title'])}</option>" for item in graphs)
+    return (f"<select id='k3-graph' class='graphs' aria-label='Graph' title='Switch to another graph' "
+            f"onchange='location.href=this.value'>{options}</select>")
+
+
 def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign_out_url: str, base: str = "/g/lab",
          graph_title: str = "", role: str = "pi", graphs: list[dict] | None = None, view: str = "",
          graph_name: str = "") -> str:
@@ -1643,10 +1654,7 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
     name = graph_title or str(graph.get("name") or "Kea")
     can_react = role in ("reviewer", "pi", "director")
     current = graph_name or base.rsplit("/", 1)[-1]
-    graph_menu = ("<select id='k3-graph' aria-label='Graph'>" + "".join(
-        f"<option value='{_esc(item.get('url') or '/g/' + item['name'] + '/')}'"
-        f"{' selected' if item['name'] == current else ''}>{_esc(item['title'])}</option>"
-        for item in graphs) + "</select>") if graphs and len(graphs) > 1 else ""
+    graph_menu = graph_picker(graphs, current)
     views = [str(item) for item in graph.get("views") or []]
     yours = for_you(graph, person)
     your_rows = "".join(f"<tr class='row' tabindex='0' data-id='{_esc(item['id'])}'><td><b>{_esc(item['id'])}</b> "
@@ -1664,7 +1672,7 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
     counts = _story_counts(nodes)
     body = (
         f"<div class='k3{'' if can_react else ' ro'}'>"
-        f"<div class='k3bar'>{graph_menu if graph_menu else ''}<h1{' hidden' if graph_menu else ''} title='{len(reasoning)} nodes and {len(graph.get('edges') or [])} links, written for a "
+        f"<div class='k3bar'><h1{' hidden' if graph_menu else ''} title='{len(reasoning)} nodes and {len(graph.get('edges') or [])} links, written for a "
         f"{_esc(graph.get('audience') or 'reader')}'>{_esc(name)}</h1>{view_menu}"
         "<div class='tabs' role='tablist' aria-label='View'>"
         "<button type='button' role='tab' data-view='claims' aria-selected='true' title='Each hypothesis and its evidence (v)'>Claims</button>"
@@ -1714,7 +1722,7 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
         f"<script type='application/json' id='kea3-conf'>{_json_for_script(conf)}</script>"
         "<script src='/kea3/marked.min.js'></script>"
         f"<script>{SCRIPT}</script>")
-    return _page(f"{name} · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
+    return _page(f"{name} · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}", picker=graph_menu)
 
 
 def _story_counts(nodes: list[dict]) -> str:
@@ -1748,7 +1756,7 @@ def _counts(item: dict) -> str:
 
 
 def conversations_page(hub_title: str, domain: str, person: str, graph: dict, sign_out_url: str,
-                       base: str = "/g/lab") -> str:
+                       base: str = "/g/lab", graphs: list[dict] | None = None, graph_name: str = "") -> str:
     """/g/<name>/chats: the conversations the chat agent saved, and how much of each the graph holds."""
     right = (f"<a href='{base}/'>Claims</a><a href='/kea3/help'>Help</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
@@ -1768,7 +1776,8 @@ def conversations_page(hub_title: str, domain: str, person: str, graph: dict, si
            f"<th>In the graph</th></tr></thead><tbody>{rows}</tbody></table>" if rows
            else "<p>No conversation saved yet.</p>")
         + "</div></div>")
-    return _page(f"Conversations · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}")
+    return _page(f"Conversations · {hub_title}", hub_title, domain, right, f"<style>{STYLE}</style>{body}",
+                 picker=graph_picker(graphs, graph_name, "chats"))
 
 
 JOBS_SCRIPT = r"""
@@ -1822,7 +1831,8 @@ def _job_meta(job: dict, base: str) -> str:
 
 
 def jobs_page(hub_title: str, domain: str, person: str, panel: dict, token: str, sign_out_url: str,
-              base: str = "/g/lab", graph_title: str = "", can_act: bool = False) -> str:
+              base: str = "/g/lab", graph_title: str = "", can_act: bool = False, graphs: list[dict] | None = None,
+              graph_name: str = "") -> str:
     """/g/<name>/jobs: the job panel (Kea 1.61). The runs of surveys, probes and tests by the workers on the data
     machine: what waits for a person (a held job to release, a worker's question to answer), every job with its
     state, the workers and the datasets. A PI or the director releases, answers and stops; others read."""
@@ -1898,7 +1908,8 @@ def jobs_page(hub_title: str, domain: str, person: str, panel: dict, token: str,
         + "</div></div>"
         f"<script type='application/json' id='kea3-jobs'>{_json_for_script({'token': token, 'base': base})}</script>"
         + (f"<script>{JOBS_SCRIPT}</script>" if can_act else ""))
-    return _page(f"Jobs · {hub_title}", hub_title, domain, right, f"<style>{STYLE}{JOBS_STYLE}</style>{body}")
+    return _page(f"Jobs · {hub_title}", hub_title, domain, right, f"<style>{STYLE}{JOBS_STYLE}</style>{body}",
+                 picker=graph_picker(graphs, graph_name, "jobs"))
 
 
 CHAT_SCRIPT = r"""
@@ -1915,7 +1926,7 @@ CHAT_SCRIPT = r"""
 
 
 def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign_out_url: str,
-                      base: str = "/g/lab") -> str:
+                      base: str = "/g/lab", graphs: list[dict] | None = None, graph_name: str = "") -> str:
     """/g/<name>/chat/<id>: one saved conversation, with the capture check beside it."""
     right = (f"<a href='{base}/chats'>Conversations</a><a href='{base}/'>Claims</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
@@ -1956,7 +1967,7 @@ def conversation_page(hub_title: str, domain: str, person: str, chat: dict, sign
         f"<script type='application/json' id='kea3-chat'>{_json_for_script({'text': chat.get('text') or '', 'base': base})}</script>"
         f"<script src='/kea3/marked.min.js'></script><script>{CHAT_SCRIPT}</script>")
     return _page(f"{chat.get('title') or 'Conversation'} · {hub_title}", hub_title, domain, right,
-                 f"<style>{STYLE}</style>{body}")
+                 f"<style>{STYLE}</style>{body}", picker=graph_picker(graphs, graph_name, "chats"))
 
 
 def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
