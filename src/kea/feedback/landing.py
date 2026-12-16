@@ -178,6 +178,40 @@ def visitor_page(hub_title: str, domain: str, sign_in_url: str | None, public_ro
     return _page(hub_title, hub_title, domain, right, body)
 
 
+def skills_page(hub_title: str, domain: str, signed_in: bool, apex: str, listing: list[dict], problem: str = "") -> str:
+    """https://<domain>/skills (Kea 1.62): the skills that teach Claude to work with Kea, each with its version and its
+    files, and how to install or update them. Readable without an account, like the skills' own update check."""
+    apex = apex.rstrip("/")
+    right = f"<a href='/'>{'Your graphs' if signed_in else 'Home'}</a><a href='/help'>Help</a><a href='{GITHUB}'>GitHub</a>"
+    rows = "".join(
+        f"<tr><td><b>{_esc(item.get('name'))}</b></td><td class='nowrap'>{_esc(item.get('version') or '?')}</td>"
+        f"<td>{_esc(item.get('description'))}</td>"
+        f"<td class='nowrap'><a href='/skills/{_esc(item.get('name'))}.zip'>zip</a> · "
+        f"<a href='/skills/{_esc(item.get('name'))}/SKILL.md'>SKILL.md</a></td></tr>" for item in listing)
+    table = (f"<div class='scroll'><table><thead><tr><th>Skill</th><th>Version</th><th>What it does</th><th>Files</th>"
+             f"</tr></thead><tbody>{rows}</tbody></table></div>" if rows
+             else f"<p class='empty'>No skill can be shown now{': ' + _esc(problem) if problem else ''}.</p>")
+    first = _esc(listing[0]["name"]) if listing else "kea"
+    body = (
+        "<h1 class='page'>Skills</h1>"
+        "<p class='person'>A skill teaches Claude how to work with Kea: the method toward sound hypotheses, when to use "
+        "a survey, a probe or a test, how a dataset becomes readable for Kea, and how to ask for a run. Install it "
+        "once; every conversation that uses Kea then follows it.</p>" + table +
+        "<div class='help'><h2>Install or update</h2>"
+        f"<p><b>claude.ai and the Claude app:</b> download the zip, then Settings → Capabilities → Skills: remove the "
+        "old version and upload the zip (code execution must be on).</p>"
+        f"<p><b>Claude Code:</b> <code>curl -fsSL {_esc(apex)}/skills/{first}.zip -o /tmp/{first}-skill.zip &amp;&amp; "
+        f"unzip -o /tmp/{first}-skill.zip -d ~/.claude/skills/</code></p>"
+        "<h2>Is mine the latest?</h2>"
+        "<p>Each skill says its version at the top of its text. In a conversation that uses Kea, Claude compares it "
+        "with the version Kea names and tells you once when a newer one is here. Scripts can read "
+        f"<a href='/skills.json'>{_esc(apex)}/skills.json</a>: each skill's name, version and the SHA-256 of its "
+        "files.</p>"
+        "<p>The skills are kept up with Kea: a release that changes a tool or a way of working changes the skill and "
+        "raises its version.</p></div>")
+    return _page(f"Skills · {hub_title}", hub_title, domain, right, body)
+
+
 def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
     """https://<domain>/help: the reader's help on its own, readable without an account."""
     right = (f"<a href='/'>{'Your projects' if signed_in else 'Projects'}</a><a href='{GITHUB}'>GitHub</a>")

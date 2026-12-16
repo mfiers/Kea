@@ -91,7 +91,9 @@ INSTRUCTIONS = (
     "the exchange as faithfully as you have it, never a summary in its place; Kea3 then checks how much of it the "
     "graph holds. Chats prepare, workers run: never compute an analysis in the chat; ask for a survey, probe or test "
     "to run with kea3_request_run (or kea3_edit with status \"run\"), and tell the person about jobs that wait for "
-    "them (kea3_jobs_overview; held jobs and workers' questions show in kea3_brief).")
+    "them (kea3_jobs_overview; held jobs and workers' questions show in kea3_brief). The Kea skill holds the method "
+    "(sound hypotheses; survey, probe or test; datasets; runs): the hub publishes it and its version at /skills, "
+    "kea3_brief names the current version, and a chat without the skill reads it with kea3_guide.")
 
 _caches: dict[str, dict] = {}     # per graph: {"tools", "time", "error"}
 
@@ -389,6 +391,74 @@ def jobs(config: dict) -> dict:
         if "HTTP 404" in str(refusal):
             raise Refusal("this graph's Kea is older than 0.14 and has no job panel yet") from None
         raise
+
+
+# ---- skills (Kea 1.62; Mark, 16 December 2026: the hub keeps a copy of the skills and publishes their versions)
+SKILL_NAME = re.compile(r"^[a-z0-9-]{1,40}$")
+SKILL_PARTS = (".zip", "/SKILL.md")
+SKILLS_SECONDS = 300
+_skills: dict = {"time": 0.0, "data": None, "graph": "", "files": {}}
+
+
+def skills(hub) -> dict:
+    """{"skills": [{name, version, description, sha256, bytes, zip_sha256, zip_bytes}], "graph": name, "checked":
+    time} from the first graph whose Kea serves them (Kea 0.17), kept five minutes. A graph that is down is passed
+    over; the last copy is kept while none answers."""
+    with _lock:
+        if _skills["data"] is not None and time.time() - _skills["time"] < SKILLS_SECONDS:
+            return {"skills": _skills["data"], "graph": _skills["graph"], "checked": _skills["time"]}
+    problems = []
+    for config in graphs(hub).values():
+        try:
+            listed = _get(config, _base(config) + "skills.json").get("skills")
+        except Refusal as refusal:
+            problems.append(f"{config['name']}: {refusal}")
+            continue
+        if isinstance(listed, list):
+            clean = [item for item in listed if isinstance(item, dict) and SKILL_NAME.match(str(item.get("name") or ""))]
+            with _lock:
+                _skills.update({"time": time.time(), "data": clean, "graph": config["name"]})
+            return {"skills": clean, "graph": config["name"], "checked": _skills["time"]}
+    with _lock:
+        if _skills["data"] is not None:
+            return {"skills": _skills["data"], "graph": _skills["graph"], "checked": _skills["time"]}
+    raise Refusal("no graph's Kea publishes skills now (it needs Kea 0.17 or newer, and to be reachable)"
+                  + (f": {'; '.join(problems)}" if problems else ""))
+
+
+def skill_file(hub, name: str, part: str) -> tuple[bytes, str]:
+    """A skill's zip or SKILL.md as the current listing names it: (bytes, media type). Kept by its hash, so a new
+    version is fetched once and an old one is never served after the listing changed."""
+    if not SKILL_NAME.match(name) or part not in SKILL_PARTS:
+        raise Refusal("no such skill")
+    listing = skills(hub)
+    item = next((entry for entry in listing["skills"] if entry.get("name") == name), None)
+    if item is None:
+        raise Refusal("no such skill")
+    digest = str(item.get("zip_sha256") if part == ".zip" else item.get("sha256") or "")
+    media = "application/zip" if part == ".zip" else "text/markdown; charset=utf-8"
+    key = (name, part, digest)
+    with _lock:
+        if key in _skills["files"]:
+            return _skills["files"][key], media
+    config = settings(hub, listing["graph"]) or settings(hub)
+    request = urllib.request.Request(_base(config) + f"skill/{name}{part}",
+                                     headers={"Authorization": f"Bearer {_token(config)}"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            data = response.read()
+    except urllib.error.HTTPError as error:
+        raise Refusal("no such skill" if error.code == 404 else f"Kea answered HTTP {error.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise Refusal("the graph's Kea cannot be reached from the hub now") from None
+    import hashlib
+
+    if digest and hashlib.sha256(data).hexdigest() != digest:
+        raise Refusal("the skill changed while it was read; try again in a minute")
+    with _lock:
+        _skills["files"] = {stored: value for stored, value in _skills["files"].items() if stored[:2] != key[:2]}
+        _skills["files"][key] = data
+    return data, media
 
 
 JOB_ACTIONS = ("release", "answer", "stop")

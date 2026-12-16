@@ -37,6 +37,13 @@ UPSTREAM_TOOLS = [
 ]
 
 
+SKILL_MD = b"---\nname: kea\ndescription: Work in Kea.\nmetadata:\n  version: \"1.0.0\"\n---\n# Kea\n"
+SKILL_ZIP = b"PK\x03\x04 not really a zip"
+SKILL_FILES = {"/skill/kea.zip": (SKILL_ZIP, "application/zip"), "/skill/kea/SKILL.md": (SKILL_MD, "text/markdown")}
+SKILLS = [{"name": "kea", "version": "1.0.0", "description": "Work in Kea <b>.", "bytes": len(SKILL_MD),
+           "sha256": __import__("hashlib").sha256(SKILL_MD).hexdigest(), "zip_bytes": len(SKILL_ZIP),
+           "zip_sha256": __import__("hashlib").sha256(SKILL_ZIP).hexdigest()},
+          {"name": "../etc", "version": "9", "description": "a name the hub refuses"}]
 UPLOAD_TICKET = "t" * 32
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
 FILES = {"/file/A1": (PNG, "image/png", "f.png"), "/file/A2": (b"<html><script>x</script>", "text/html", "x.html")}
@@ -108,7 +115,16 @@ class FakeKea3(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        known = {"/graph.json": GRAPH, "/conversation/chat-1.json": CHAT, "/jobs.json": JOBS}
+        if self.path in SKILL_FILES:                       # Kea3 0.17: the skills the hub publishes
+            data, media_type = SKILL_FILES[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", media_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        known = {"/graph.json": GRAPH, "/conversation/chat-1.json": CHAT, "/jobs.json": JOBS,
+                 "/skills.json": {"skills": SKILLS}}
         body = json.dumps(known.get(self.path, {"error": "no such conversation"})).encode()
         self.send_response(200 if self.path in known else 404)
         self.send_header("Content-Type", "application/json")
@@ -171,9 +187,11 @@ def upstream():
     FakeKea3.received = []
     FakeKea3.actions = []
     kea3link._caches.clear()
+    kea3link._skills.update({"time": 0.0, "data": None, "graph": "", "files": {}})
     yield f"http://127.0.0.1:{server.server_address[1]}/mcp"
     server.shutdown()
     kea3link._caches.clear()
+    kea3link._skills.update({"time": 0.0, "data": None, "graph": "", "files": {}})
 
 
 def setup(tmp_path, url, token=TOKEN, role="pi"):
@@ -568,3 +586,35 @@ def test_the_job_panel_reads_for_everyone_and_acts_for_a_pi(demo, monkeypatch, u
     forged = apex.post(f"{graph}/job", json={"token": "x", "job": "job-2", "action": "stop"})
     assert forged.status_code == 403 and len(FakeKea3.actions) == 1
     assert apex.get(f"{graph}/job", follow_redirects=False).status_code == 303
+
+
+def test_the_hub_publishes_the_skills_and_their_versions(tmp_path, upstream):
+    """Mark, 16 December 2026: the hub keeps a copy of the skills and publishes their version numbers, so a skill can
+    tell whether it is the latest (Kea 1.62). Readable without signing in; files are checked against their hash."""
+    the_hub, client = setup(tmp_path, upstream)
+    listed = client.get("/skills.json")
+    assert listed.status_code == 200 and listed.headers["cache-control"] == "public, max-age=300"
+    [kea] = listed.json()["skills"]                                     # the badly named one is left out
+    assert kea["version"] == "1.0.0" and kea["zip"] == "https://kea.example.org/skills/kea.zip"
+    assert kea["sha256"] == SKILLS[0]["sha256"] and listed.json()["checked"].endswith("Z")
+    packed = client.get("/skills/kea.zip")
+    assert packed.content == SKILL_ZIP and packed.headers["content-type"] == "application/zip"
+    assert 'filename="kea-skill.zip"' in packed.headers["content-disposition"]
+    assert client.get("/skills/kea/SKILL.md").content == SKILL_MD
+    assert client.get("/skills/nope.zip").status_code == 404 and client.get("/skills/kea.tar").status_code == 404
+    page = client.get("/skills")
+    assert page.status_code == 200 and "<b>kea</b>" in page.text and "Work in Kea &lt;b&gt;." in page.text
+    assert "href='/skills/kea.zip'" in page.text and "curl -fsSL https://kea.example.org/skills/kea.zip" in page.text
+    # Kea down: the last copy is kept; with none at all, the page says why
+    FakeKea3.received = []
+    kea3link._skills["time"] = 0.0
+    (the_hub.folder / "kea3.yaml").write_text(yaml.safe_dump({"url": "http://127.0.0.1:9/mcp", "token_file":
+                                                              str(tmp_path / "kea3-token"), "title": "Lab graph"}))
+    assert client.get("/skills.json").json()["skills"][0]["version"] == "1.0.0"
+    kea3link._skills.update({"time": 0.0, "data": None, "graph": "", "files": {}})
+    down = client.get("/skills")
+    assert down.status_code == 503 and "No skill can be shown now" in down.text
+
+
+def test_the_instructions_point_to_the_skill():
+    assert "/skills" in kea3link.INSTRUCTIONS and "kea3_guide" in kea3link.INSTRUCTIONS

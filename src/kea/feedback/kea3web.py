@@ -1645,7 +1645,7 @@ def page(hub_title: str, domain: str, person: str, graph: dict, token: str, sign
     With several graphs a menu switches between those the person may open; with views a menu filters to one (Kea 1.57).
     An auditor reads only: no rating, notes or rejects."""
     right = (f"<a class='wide' href='{base}/jobs'>Jobs</a><a class='wide' href='{base}/chats'>Conversations</a>"
-             f"<a class='wide' href='/kea3/help'>Help</a>"
+             f"<a class='wide' href='/kea3/help'>Help</a><a class='wide' href='/skills'>Skills</a>"
              + (f"<a class='wide' href='{base}/access'>Access</a>" if role == "director" else "")
              + f"<a class='wide' href='/archive'>Archive</a><span class='who'>{_esc(person)}</span>"
              f"<a href='{_esc(sign_out_url)}'>Sign out</a>")
@@ -2080,6 +2080,10 @@ def help_page(hub_title: str, domain: str, signed_in: bool) -> str:
         "starts once the node's review found no major objection. <b>Jobs</b> in the menu lists every job with its "
         "state, the workers and the datasets. A long job waits there until a person lets it run, and a worker's "
         "question waits for an answer; a PI or the director releases, answers or stops.</p>"
+        "<h2 id='skills'>Skills</h2><p>A skill teaches Claude how to work with Kea: the method toward sound "
+        "hypotheses, when to use a survey, a probe or a test, how a dataset becomes readable for Kea, and how to ask "
+        "for a run. <a href='/skills'>Skills</a> has each one with its version, to download for claude.ai or Claude "
+        "Code. In a conversation that uses Kea, Claude tells you once when a newer version is there.</p>"
         f"<h2>Keys</h2><p>The pages work without a mouse, and on a phone by touch. The keys are those of Kea 1's graph "
         "where they mean the same.</p>"
         f"{keys_table('keys')}"

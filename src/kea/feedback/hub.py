@@ -711,6 +711,9 @@ class HubApp:
             response = await self.graph_route(Request(scope, receive), first["name"], rest)
             await response(scope, receive, send)
             return
+        if path == "/skills" or path.startswith("/skills/") or path == "/skills.json":
+            await (await self.skills_route(path, Request(scope, receive)))(scope, receive, send)
+            return
         if path == "/help":
             settings = self.hub.settings()
             request = Request(scope, receive)
@@ -1036,7 +1039,7 @@ class HubApp:
             return FileResponse(MARKED_FILE, media_type="text/javascript", headers={"Cache-Control": "public, max-age=86400"})
         if path in (landing.LOGO, "/favicon.ico"):
             return FileResponse(LOGO_FILE, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
-        if path in ("/archive", "/help", "/kea3/help"):
+        if path in ("/archive", "/help", "/kea3/help", "/skills", "/skills.json") or path.startswith("/skills/"):
             return RedirectResponse(self.apex_url() + path, status_code=302)
         ours = path in ("/", "/react", "/chats", "/access", "/jobs", "/job") or re.fullmatch(
             r"/(chat/chat-\d{1,9}|file/A\d{1,9}|upload/[A-Za-z0-9_-]{20,64})", path)
@@ -1292,6 +1295,46 @@ class HubApp:
         return HTMLResponse(kea3web.page(title, domain, person, kea3web.in_view(graph, view), token, "/auth/logout",
                                          base=base, graph_title=kea3link.title(config), role=role, graphs=choices,
                                          view=view, graph_name=name), headers=headers)
+
+    async def skills_route(self, path: str, request: Request) -> Response:
+        """/skills, /skills.json, /skills/<name>.zip and /skills/<name>/SKILL.md (Kea 1.62): the skills a graph's Kea
+        carries, published by the hub with their versions; no sign-in, so a skill's own update check can read them."""
+        if request.method not in ("GET", "HEAD"):
+            return PlainTextResponse("method not allowed", status_code=405)
+        headers = {"Cache-Control": "public, max-age=300"}
+        if path in ("/skills", "/skills/"):
+            settings = self.hub.settings()
+            domain = self.hub.project_domain() or urllib.parse.urlsplit(self.apex_url()).netloc
+            signed_in = bool(self.apex_session(request)) if accounts.orcid_settings() else False
+            try:
+                listing, problem = (await asyncio.to_thread(kea3link.skills, self.hub))["skills"], ""
+            except kea3link.Refusal as refusal:
+                listing, problem = [], str(refusal)
+            return HTMLResponse(landing.skills_page(str(settings.get("title") or "Kea hub"), domain, signed_in,
+                                                    self.apex_url(), listing, problem),
+                                status_code=200 if listing else 503, headers={"Cache-Control": "no-store"})
+        if path == "/skills.json":
+            try:
+                found = await asyncio.to_thread(kea3link.skills, self.hub)
+            except kea3link.Refusal as refusal:
+                return JSONResponse({"skills": [], "error": str(refusal)}, status_code=503)
+            apex = self.apex_url().rstrip("/")
+            return JSONResponse({"skills": [{**{key: item.get(key) for key in ("name", "version", "description",
+                                                                              "sha256", "zip_sha256")},
+                                             "zip": f"{apex}/skills/{item['name']}.zip",
+                                             "skill_md": f"{apex}/skills/{item['name']}/SKILL.md"}
+                                            for item in found["skills"]],
+                                 "checked": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(found["checked"]))},
+                                headers=headers)
+        match = re.fullmatch(r"/skills/([a-z0-9-]{1,40})(\.zip|/SKILL\.md)", path)
+        if not match:
+            return PlainTextResponse("no such skill", status_code=404)
+        try:
+            data, media = await asyncio.to_thread(kea3link.skill_file, self.hub, match.group(1), match.group(2))
+        except kea3link.Refusal as refusal:
+            return PlainTextResponse(str(refusal), status_code=404 if "no such" in str(refusal) else 503)
+        extra = {"Content-Disposition": f'attachment; filename="{match.group(1)}-skill.zip"'} if match.group(2) == ".zip" else {}
+        return Response(data, media_type=media, headers={**headers, **extra, "X-Content-Type-Options": "nosniff"})
 
     async def apex_auth(self, path: str, request: Request):
         settings = accounts.orcid_settings()
